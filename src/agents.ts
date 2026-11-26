@@ -7,7 +7,7 @@ export const AGENTS: Record<AgentId, { name: string; role: string; icon: string;
   script: { name: 'Script Agent', role: 'Skriver manus', icon: '✍️', color: 0xb07cff, css: '#b07cff' },
   video: { name: 'Video Agent', role: 'Klipp, ljud & undertexter', icon: '🎬', color: 0xff8a3d, css: '#ff8a3d' },
   qc: { name: 'Quality Control', role: 'Fakta, ljud, bild & upphovsrätt', icon: '🧪', color: 0x2ec4a6, css: '#2ec4a6' },
-  ceo: { name: 'CEO – Du', role: 'Godkänner varje video', icon: '👑', color: 0xf5c33b, css: '#f5c33b' },
+  ceo: { name: 'CEO – Du', role: 'Godkänner varje video', icon: '👑', color: 0xff6fb5, css: '#ff6fb5' },
   publisher: { name: 'YouTube Publisher', role: 'Publicerar efter godkännande', icon: '📡', color: 0xff4d5e, css: '#ff4d5e' },
 };
 
