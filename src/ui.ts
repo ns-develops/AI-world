@@ -26,6 +26,7 @@ export class UI {
         <div class="brand">🌍 <b>AI-World</b></div>
         <div class="pill" id="mode">ansluter…</div>
         <button class="pill approve-pill" id="pending" hidden>👑 <span></span> väntar på dig</button>
+        <div class="pill nav-hint"><span class="desk">Pilar/WASD: flytta · Dra: snurra · Scroll: zooma</span><span class="mob">1 finger: flytta · 2 fingrar: zooma/snurra</span></div>
       </header>
       <aside class="panel" id="panel" data-tab="new">
         <nav class="tabs">

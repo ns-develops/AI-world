@@ -57,6 +57,7 @@ export class World {
   private agents = new Map<AgentId, Agent>();
   private stations = new Map<AgentId, Station>();
   private clouds: THREE.Group[] = [];
+  private keys = new Set<string>();
   // Dag/natt: 0 = dag, 1 = natt. Följer klockan på besökarens enhet.
   private night = 0;
   private nightTarget = 0;
@@ -102,6 +103,20 @@ export class World {
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.25;
     this.renderer.domElement.addEventListener('pointerdown', () => (this.controls.autoRotate = false));
+    // Panorering längs marken (inte upp/ner på skärmen), så man kan "gå" mellan öarna
+    this.controls.screenSpacePanning = false;
+    // Mobil: ett finger flyttar runt, två fingrar zoomar och snurrar
+    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+
+    // Dator: piltangenter (eller WASD) flyttar kameran
+    window.addEventListener('keydown', (e) => {
+      if (isTyping(e) || !MOVE_KEYS.has(e.key)) return;
+      this.keys.add(e.key.toLowerCase());
+      this.controls.autoRotate = false;
+      e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.keys.clear());
 
     this.fitCamera();
     this.buildEnvironment();
@@ -624,9 +639,46 @@ export class World {
     }
 
     this.updateDayNight(dt, t);
+    this.moveWithKeys(dt);
     this.controls.update();
+    this.clampTarget();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
+  }
+
+  /** Flyttar kameran framåt/bakåt/åt sidan i den riktning man tittar. */
+  private moveWithKeys(dt: number) {
+    if (!this.keys.size) return;
+    const k = this.keys;
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, this.camera.up).normalize();
+    const move = new THREE.Vector3();
+    if (k.has('arrowup') || k.has('w')) move.add(forward);
+    if (k.has('arrowdown') || k.has('s')) move.sub(forward);
+    if (k.has('arrowright') || k.has('d')) move.add(right);
+    if (k.has('arrowleft') || k.has('a')) move.sub(right);
+    if (!move.lengthSq()) return;
+    move.normalize().multiplyScalar(30 * dt);
+    this.camera.position.add(move);
+    this.controls.target.add(move);
+  }
+
+  /** Håller kameran inom området runt de två öarna. */
+  private clampTarget() {
+    const t = this.controls.target;
+    const x = THREE.MathUtils.clamp(t.x, -40, ISLAND2[0] + 40);
+    const z = THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, 40);
+    const dx = x - t.x;
+    const dz = z - t.z;
+    if (dx || dz) {
+      t.x = x;
+      t.z = z;
+      this.camera.position.x += dx;
+      this.camera.position.z += dz;
+    }
   }
 
   /** Hur mycket natt det är just nu: helt natt 20–06, skymning 18–20 och gryning 06–08. */
@@ -780,4 +832,11 @@ function pathLength(pts: THREE.Vector3[]) {
   let d = 0;
   for (let i = 1; i < pts.length; i++) d += pts[i - 1].distanceTo(pts[i]);
   return d;
+}
+
+const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D']);
+
+function isTyping(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null;
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 }

@@ -24,6 +24,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pill.claude { color: #1f7a4d; }
 .pill.demo { color: #5b4bd6; }
 .pill.offline { color: #c0392b; }
+.nav-hint { color: var(--muted); }
+.nav-hint .mob { display: none; }
 .approve-pill { background: var(--gold); font-weight: 600; cursor: pointer; animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { transform: scale(1.05); } }
 
@@ -113,6 +115,8 @@ details { margin-top: 12px; font-size: 13px; }
   .topbar { top: 10px; left: 10px; right: 10px; flex-wrap: wrap; gap: 6px; }
   .brand { padding: 6px 12px; font-size: 15px; }
   .pill { padding: 6px 10px; font-size: 12px; }
+  .nav-hint .desk { display: none; }
+  .nav-hint .mob { display: inline; }
 
   .panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: auto; flex-direction: column; max-height: 58dvh; gap: 0; background: var(--bg); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px #0003; padding: 0 12px calc(10px + env(safe-area-inset-bottom)); }
   .tabs { display: flex; gap: 4px; padding: 10px 0 6px; border-bottom: 1px solid var(--line); }
