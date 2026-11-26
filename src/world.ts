@@ -6,7 +6,8 @@ import type { AgentId, AgentStatus } from './types';
 
 const STATION_RADIUS = 15;
 const ROAD_RADIUS = 10.5;
-const WALK_TIME = 2.2; // sekunder för att gå till nästa station
+const WALK_TIME = 2.2;
+const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 type Task =
   | { kind: 'walk'; points: THREE.Vector3[]; speed: number }
@@ -65,6 +66,7 @@ export class World {
   private cloudMat!: THREE.MeshStandardMaterial;
   private stars!: THREE.Points;
   private moon!: THREE.Mesh;
+  private boat!: THREE.Group;
   private readonly sky = { day: new THREE.Color(0xbfe6ff), night: new THREE.Color(0x0b1030) };
   private readonly water = { day: new THREE.Color(0x6cc4f0), night: new THREE.Color(0x173458) };
   private readonly sunColor = { day: new THREE.Color(0xfff3dc), night: new THREE.Color(0x8fa6ff) };
@@ -150,7 +152,7 @@ export class World {
     core.name = 'core';
     s.add(core);
     s.add(mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.4, 12), mat(0xd7d2c8), 0, 1.4, 0));
-    const centerLabel = this.makeLabel('AI-World Studio', 'world-title');
+    const centerLabel = this.makeLabel('Animation Studio', 'world-title');
     centerLabel.position.set(0, 5.2, 0);
     s.add(centerLabel);
 
@@ -158,7 +160,8 @@ export class World {
     const trunk = mat(0x8a5a3b);
     const leaves = [mat(0x5fb25a, { flatShading: true }), mat(0x4e9f55, { flatShading: true }), mat(0x77c26a, { flatShading: true })];
     for (let i = 0; i < 46; i++) {
-      const a = Math.random() * Math.PI * 2;
+      let a = Math.random() * Math.PI * 2;
+      while (Math.abs(Math.atan2(Math.sin(a - DOCK_ANGLE), Math.cos(a - DOCK_ANGLE))) < 0.28) a = Math.random() * Math.PI * 2;
       const r = 19 + Math.random() * 4;
       const tree = new THREE.Group();
       const sc = 0.7 + Math.random() * 0.6;
@@ -168,6 +171,8 @@ export class World {
       tree.scale.setScalar(sc);
       s.add(tree);
     }
+
+    this.buildDock(s);
 
     // Moln
     const cloudMat = mat(0xffffff, { roughness: 1, transparent: true });
@@ -204,6 +209,59 @@ export class World {
       this.clouds.push(c);
       s.add(c);
     }
+  }
+
+  // ---------- Brygga och båt ----------
+  private buildDock(s: THREE.Scene) {
+    const dock = new THREE.Group();
+    dock.position.set(Math.cos(DOCK_ANGLE) * 25, 0, Math.sin(DOCK_ANGLE) * 25);
+    dock.lookAt(0, 0, 0); // lokal +z pekar in mot ön
+    s.add(dock);
+
+    const wood = mat(0xb07a4f);
+    const darkWood = mat(0x7a5235);
+    // Bryggan: plankor från strandkanten ut i vattnet
+    for (let i = 0; i < 9; i++) dock.add(mesh(new THREE.BoxGeometry(1.8, 0.12, 0.5), i % 2 ? wood : mat(0xbd8758), 0, 0.05, 2.6 - i * 0.6));
+    for (const x of [-0.85, 0.85]) for (const z of [-2.4, -0.4]) dock.add(mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.6, 8), darkWood, x, -0.8, z));
+
+    // Båten, förtöjd längs bryggan
+    const boat = new THREE.Group();
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(-0.8, -1.7);
+    hullShape.lineTo(0.8, -1.7);
+    hullShape.lineTo(0.8, 0.7);
+    hullShape.quadraticCurveTo(0.8, 1.6, 0, 2.3);
+    hullShape.quadraticCurveTo(-0.8, 1.6, -0.8, 0.7);
+    hullShape.closePath();
+    const hullGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 0.75, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 });
+    hullGeo.rotateX(-Math.PI / 2);
+    boat.add(mesh(hullGeo, mat(0xffffff), 0, -1.35, 0));
+    const stripe = new THREE.ExtrudeGeometry(hullShape, { depth: 0.18, bevelEnabled: false });
+    stripe.rotateX(-Math.PI / 2);
+    stripe.scale(1.04, 1, 1.02);
+    boat.add(mesh(stripe, mat(0xff4d5e), 0, -0.82, 0));
+    boat.add(mesh(new THREE.BoxGeometry(1.2, 0.08, 2.6), mat(0xc79a6a), 0, -0.58, -0.2)); // däck
+    boat.add(mesh(new THREE.BoxGeometry(1.0, 0.7, 1.0), mat(0xfaf7f2), 0, -0.2, 0.6)); // hytt
+    boat.add(mesh(new THREE.BoxGeometry(1.04, 0.22, 0.9), mat(0x4f8cff, { emissive: 0x4f8cff, emissiveIntensity: 0.2 }), 0, -0.05, 0.6));
+    boat.add(mesh(new THREE.BoxGeometry(1.15, 0.1, 1.15), mat(0xff4d5e), 0, 0.2, 0.6));
+    boat.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), darkWood, 0, 1.2, -0.6)); // mast
+    const flag = new THREE.Shape();
+    flag.moveTo(0, 0);
+    flag.lineTo(0.7, 0.22);
+    flag.lineTo(0, 0.44);
+    flag.closePath();
+    const flagMesh = mesh(new THREE.ShapeGeometry(flag), mat(0xf5c33b, { side: THREE.DoubleSide }), 0.03, 1.85, -0.6);
+    flagMesh.rotation.y = Math.PI / 2;
+    flagMesh.name = 'flag';
+    boat.add(flagMesh);
+    const lamp = mesh(new THREE.SphereGeometry(0.09, 10, 10), mat(0xffffff, { emissive: 0xffd27a, emissiveIntensity: 1.5 }), 0, 2.35, -0.6);
+    boat.add(lamp);
+    // Livboj
+    boat.add(mesh(new THREE.TorusGeometry(0.22, 0.07, 8, 16).rotateY(Math.PI / 2), mat(0xff8a3d), 0.62, -0.3, 0.6));
+
+    boat.position.set(2.1, 0, -1.3);
+    dock.add(boat);
+    this.boat = boat;
   }
 
   // ---------- Stationer ----------
@@ -489,6 +547,13 @@ export class World {
     }
 
     const core = this.scene.getObjectByName('core');
+    if (this.boat) {
+      this.boat.position.y = Math.sin(t * 1.2) * 0.07;
+      this.boat.rotation.z = Math.sin(t * 0.9) * 0.03;
+      this.boat.rotation.x = Math.sin(t * 0.7 + 1) * 0.02;
+      const flag = this.boat.getObjectByName('flag');
+      if (flag) flag.rotation.y = Math.PI / 2 + Math.sin(t * 3) * 0.25;
+    }
     if (core) {
       core.rotation.y += dt * 0.6;
       core.position.y = 3.2 + Math.sin(t * 1.5) * 0.2;
@@ -637,8 +702,9 @@ export class World {
   private fitCamera() {
     const { clientWidth: w, clientHeight: h } = this.container;
     this.camera.aspect = w / h;
-    if (w / h < 0.8) this.camera.setViewOffset(w, h, 0, h * 0.2, w, h);
-    else this.camera.clearViewOffset();
+    // Panelen ligger längst ner, så bilden flyttas upp för att ön ska synas ovanför den
+    const offset = w / h < 0.8 ? h * 0.2 : Math.min(h * 0.18, 150);
+    this.camera.setViewOffset(w, h, 0, offset, w, h);
     this.camera.updateProjectionMatrix();
   }
 
