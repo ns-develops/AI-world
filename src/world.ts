@@ -7,7 +7,7 @@ import type { AgentId, AgentStatus } from './types';
 const STATION_RADIUS = 15;
 const ROAD_RADIUS = 10.5;
 const WALK_TIME = 2.2;
-const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "App Commercial Content Creator"
+const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "Commercial Content Creator"
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 type Task =
@@ -228,7 +228,7 @@ export class World {
     }
   }
 
-  // ---------- Ö 2: App Commercial Content Creator (agenterna byggs senare) ----------
+  // ---------- Ö 2: Commercial Content Creator (agenterna byggs senare) ----------
   private buildSecondIsland(s: THREE.Scene, center: THREE.Vector3) {
     const g = new THREE.Group();
     g.position.copy(center);
@@ -247,7 +247,7 @@ export class World {
     const core = mesh(new THREE.OctahedronGeometry(1.3, 0), mat(0xffffff, { emissive: 0xff6fb5, emissiveIntensity: 0.6, flatShading: true }), 0, 3.2, 0);
     core.name = 'core2';
     g.add(core);
-    const label = this.makeLabel('App Commercial Content Creator', 'world-title');
+    const label = this.makeLabel('Commercial Content Creator', 'world-title');
     label.position.set(0, 5.2, 0);
     g.add(label);
 
