@@ -55,6 +55,20 @@ export class World {
   private agents = new Map<AgentId, Agent>();
   private stations = new Map<AgentId, Station>();
   private clouds: THREE.Group[] = [];
+  // Dag/natt: 0 = dag, 1 = natt. Följer klockan på besökarens enhet.
+  private night = 0;
+  private nightTarget = 0;
+  private nightCheck = 0;
+  private hemi!: THREE.HemisphereLight;
+  private sun!: THREE.DirectionalLight;
+  private waterMat!: THREE.MeshStandardMaterial;
+  private cloudMat!: THREE.MeshStandardMaterial;
+  private stars!: THREE.Points;
+  private moon!: THREE.Mesh;
+  private readonly sky = { day: new THREE.Color(0xbfe6ff), night: new THREE.Color(0x0b1030) };
+  private readonly water = { day: new THREE.Color(0x6cc4f0), night: new THREE.Color(0x173458) };
+  private readonly sunColor = { day: new THREE.Color(0xfff3dc), night: new THREE.Color(0x8fa6ff) };
+  private readonly hemiSky = { day: new THREE.Color(0xffffff), night: new THREE.Color(0x6f7fc0) };
   private raycaster = new THREE.Raycaster();
   onSelect: (id: AgentId) => void = () => {};
 
@@ -101,8 +115,10 @@ export class World {
     s.background = new THREE.Color(0xbfe6ff);
     s.fog = new THREE.Fog(0xbfe6ff, 60, 140);
 
-    s.add(new THREE.HemisphereLight(0xffffff, 0x8fbf7a, 1.4));
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8fbf7a, 1.4);
+    s.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
+    this.sun = sun;
     sun.position.set(20, 35, 15);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -110,7 +126,8 @@ export class World {
     sun.shadow.camera.updateProjectionMatrix();
     s.add(sun);
 
-    const water = new THREE.Mesh(new THREE.CircleGeometry(200, 64), mat(0x6cc4f0, { roughness: 0.25 }));
+    this.waterMat = mat(0x6cc4f0, { roughness: 0.25 });
+    const water = new THREE.Mesh(new THREE.CircleGeometry(200, 64), this.waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.y = -1.2;
     s.add(water);
@@ -153,7 +170,29 @@ export class World {
     }
 
     // Moln
-    const cloudMat = mat(0xffffff, { roughness: 1 });
+    const cloudMat = mat(0xffffff, { roughness: 1, transparent: true });
+    this.cloudMat = cloudMat;
+
+    // Stjärnhimmel och måne (syns bara på kvällen)
+    const starPos: number[] = [];
+    for (let i = 0; i < 700; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const e = 0.12 + Math.random() * 1.3;
+      const r = 130;
+      starPos.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+    this.stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.9, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    this.stars.visible = false;
+    s.add(this.stars);
+    this.moon = new THREE.Mesh(
+      new THREE.SphereGeometry(4, 32, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfff4c2, transparent: true, opacity: 0, fog: false }),
+    );
+    this.moon.position.set(-45, 55, -70);
+    this.moon.visible = false;
+    s.add(this.moon);
     for (let i = 0; i < 7; i++) {
       const c = new THREE.Group();
       for (let k = 0; k < 4; k++) {
@@ -459,9 +498,56 @@ export class World {
       if (c.position.x > 70) c.position.x = -70;
     }
 
+    this.updateDayNight(dt, t);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
+  }
+
+  /** Hur mycket natt det är just nu: helt natt 20–06, skymning 18–20 och gryning 06–08. */
+  private nightFactor() {
+    const q = new URLSearchParams(location.search);
+    if (q.has('night')) return 1;
+    if (q.has('day')) return 0;
+    const now = new Date();
+    const h = now.getHours() + now.getMinutes() / 60;
+    if (h >= 20 || h < 6) return 1;
+    if (h >= 18) return (h - 18) / 2;
+    if (h < 8) return 1 - (h - 6) / 2;
+    return 0;
+  }
+
+  private updateDayNight(dt: number, t: number) {
+    this.nightCheck -= dt;
+    if (this.nightCheck <= 0) {
+      this.nightTarget = this.nightFactor();
+      this.nightCheck = 30;
+      if (t < 1) this.night = this.nightTarget; // ingen övergång vid start
+    }
+    this.night += (this.nightTarget - this.night) * Math.min(1, dt * 0.5);
+    const n = this.night;
+
+    const bg = this.scene.background as THREE.Color;
+    bg.copy(this.sky.day).lerp(this.sky.night, n);
+    (this.scene.fog as THREE.Fog).color.copy(bg);
+    this.waterMat.color.copy(this.water.day).lerp(this.water.night, n);
+    this.sun.color.copy(this.sunColor.day).lerp(this.sunColor.night, n);
+    this.sun.intensity = 2.2 - 1.85 * n;
+    this.hemi.color.copy(this.hemiSky.day).lerp(this.hemiSky.night, n);
+    this.hemi.intensity = 1.4 - 0.95 * n;
+    this.cloudMat.opacity = 1 - 0.75 * n;
+
+    const starMat = this.stars.material as THREE.PointsMaterial;
+    starMat.opacity = n * (0.85 + Math.sin(t * 1.7) * 0.15);
+    this.stars.visible = n > 0.01;
+    this.stars.rotation.y += dt * 0.004;
+    (this.moon.material as THREE.MeshBasicMaterial).opacity = n;
+    this.moon.visible = n > 0.01;
+
+    // Stationerna lyser svagt på kvällen så att de syns i mörkret
+    for (const [id, st] of this.stations) {
+      if (this.agents.get(id)!.status === 'idle') st.light.intensity = n * 6;
+    }
   }
 
   private updateAgent(a: Agent, dt: number, t: number) {
