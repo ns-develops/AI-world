@@ -85,13 +85,8 @@ input:focus, select:focus, textarea:focus { border-color: #b07cff; }
 .eyebrow { margin: 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
 .close { position: absolute; top: 14px; right: 14px; border: 0; background: #f1ece2; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
 .hint { color: var(--muted); font-size: 12px; }
-.player .stage { position: relative; height: 300px; border-radius: 16px; overflow: hidden; background: #eee; display: grid; place-items: center; text-align: center; padding: 24px; transition: background 0.6s; }
-.player.vertical .stage { width: 220px; height: 390px; margin: 0 auto; }
-.player .visual { font-size: 13px; opacity: 0.75; max-width: 90%; }
-.player .ost { position: absolute; top: 16px; left: 0; right: 0; font-weight: 700; font-size: 22px; }
-.player .sub { position: absolute; bottom: 16px; left: 12px; right: 12px; background: #000a; color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 15px; }
-.player .sub:empty { display: none; }
-.player.dark .stage { color: #fff; }
+.player .stage { display: block; width: 100%; height: auto; border-radius: 16px; background: #222; }
+.player.vertical .stage { width: 270px; max-width: 100%; margin: 0 auto; }
 .controls { display: flex; gap: 12px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .check { padding: 8px 10px; border-radius: 10px; font-size: 12px; display: grid; gap: 2px; }

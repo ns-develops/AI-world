@@ -1,5 +1,6 @@
 import { AGENTS, STATUS_LABEL } from './agents';
 import { api } from './api';
+import { drawPoster, playScenes } from './scenes';
 import type { AgentId, Job, State } from './types';
 
 const esc = (s: unknown) =>
@@ -182,10 +183,10 @@ export class UI {
         ${job.error ? `<p class="error">${esc(job.error)}</p>` : ''}
         ${job.video ? `
           <div class="player ${job.video.aspect === '9:16' ? 'vertical' : ''}" id="player">
-            <div class="stage"><div class="visual"></div><div class="ost"></div><div class="sub"></div></div>
+            <canvas class="stage" id="stage" width="${job.video.aspect === '9:16' ? 270 : 640}" height="${job.video.aspect === '9:16' ? 480 : 360}"></canvas>
             <div class="controls"><button class="primary" id="play">▶ Spela upp förhandsvisning</button>
             <span>${job.video.durationSec} s · ${job.video.scenes.length} scener · röst: ${esc(job.video.voice)}</span></div>
-            <p class="hint">Fas 1: storyboard med webbläsarens röst. Riktig video (ElevenLabs + klipp) kommer i fas 2.</p>
+            <p class="hint">Animerad förhandsvisning gjord i kod, uppläst av webbläsarens röst. Riktig röst och mp4-fil kommer i fas 2.</p>
           </div>` : '<p class="hint">Agenterna jobbar på det här avsnittet…</p>'}
         ${qc ? `
           <h3>Quality Control ${qc.passed ? '✅' : '⚠️'} <small>${qc.score}/100</small></h3>
@@ -218,6 +219,8 @@ export class UI {
 
     m.querySelector('.close')!.addEventListener('click', () => this.closeModal());
     m.querySelector('#play')?.addEventListener('click', () => this.play(job));
+    const stage = m.querySelector<HTMLCanvasElement>('#stage');
+    if (stage && job.video) drawPoster(stage, job);
     const err = m.querySelector<HTMLElement>('#decision-error');
     m.querySelector('#approve')?.addEventListener('click', async () => {
       try {
@@ -244,52 +247,11 @@ export class UI {
 
   private play(job: Job) {
     this.player?.stop();
-    const root = this.els.modal.querySelector('#player')!;
-    const visual = root.querySelector<HTMLElement>('.visual')!;
-    const ost = root.querySelector<HTMLElement>('.ost')!;
-    const sub = root.querySelector<HTMLElement>('.sub')!;
-    const scenes = job.video!.scenes;
-    const kids = job.audience === 'barn';
-    const palettes = kids
-      ? ['#ffd6e7,#ffe9a8', '#c8f1ff,#e3d9ff', '#d4f7c5,#fff1b8', '#ffe0c7,#ffd1f0', '#d9e8ff,#ffe8f0']
-      : ['#1b2238,#3a2f5c', '#10272e,#25485a', '#2b1d2f,#5a2f3f', '#1d2b1f,#2f4d3b', '#22202b,#43405e'];
-    let i = 0;
-    let stopped = false;
-    let timer = 0;
-    const synth = window.speechSynthesis;
-
-    const next = () => {
-      if (stopped) return;
-      if (i >= scenes.length) {
-        sub.textContent = '— Slut —';
-        return;
-      }
-      const sc = scenes[i];
-      root.querySelector<HTMLElement>('.stage')!.style.background = `linear-gradient(160deg, ${palettes[i % palettes.length]})`;
-      root.classList.toggle('dark', !kids);
-      visual.textContent = `🎨 ${sc.visual}`;
-      ost.textContent = sc.onScreenText || '';
-      sub.textContent = sc.narration;
-      i++;
-      const fallback = () => (timer = window.setTimeout(next, sc.duration * 1000));
-      if (!synth) return fallback();
-      const u = new SpeechSynthesisUtterance(sc.narration);
-      u.lang = job.language === 'en' ? 'en-US' : 'sv-SE';
-      u.rate = kids ? 0.95 : 1.05;
-      u.pitch = kids ? 1.2 : 1;
-      u.onend = () => !stopped && (timer = window.setTimeout(next, 250));
-      u.onerror = fallback;
-      synth.speak(u);
-    };
-    this.player = {
-      stop: () => {
-        stopped = true;
-        clearTimeout(timer);
-        synth?.cancel();
-      },
-    };
-    synth?.cancel();
-    next();
+    const stage = this.els.modal.querySelector<HTMLCanvasElement>('#stage');
+    if (!stage || !job.video) return;
+    this.player = playScenes(stage, job);
+    const btn = this.els.modal.querySelector<HTMLButtonElement>('#play');
+    if (btn) btn.textContent = '↻ Spela igen';
   }
 
   private closeModal() {

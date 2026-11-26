@@ -1,0 +1,279 @@
+// Animerade scener för förhandsvisningen i CEO-vyn. Allt ritas i kod (canvas):
+// seriens robot, bakgrund, effekter och undertexter. Inga API:er behövs.
+import type { Job } from './types';
+
+type Mode = 'look' | 'rainbow' | 'bounce' | 'wave' | 'night';
+type Ctx = CanvasRenderingContext2D;
+
+const KIDS_BG = ['#BFE6FF', '#FFE9A8', '#7FB8F0', '#FFD6E7', '#D4F7C5', '#FFE0C7'];
+const KIDS_GROUND = ['#9AD46B', '#F2DFA6', '#9AD46B', '#F4B6D2', '#8CCB6A', '#E8C9A0'];
+const ADULT_BG = ['#1B2238', '#25485A', '#43405E', '#2B1D2F', '#22202B', '#10272E'];
+const ADULT_GROUND = ['#2A3352', '#1E3A48', '#2F2D45', '#3A2533', '#2F2D3A', '#173640'];
+const RAINBOW = ['#FF6B6B', '#FFA94D', '#FFD43B', '#69DB7C', '#4DABF7', '#9775FA'];
+
+/** Väljer animation utifrån bildbeskrivningen som Script Agent skrev. */
+function pickMode(text: string, i: number, n: number): Mode {
+  const s = text.toLowerCase();
+  if (i === n - 1 || /vinka|hej då|följ|slut|bye|follow|wave/.test(s)) return 'wave';
+  if (/natt|rymd|stjärn|mörk|svart hål|night|space|star|dark/.test(s)) return 'night';
+  if (/regnbåg|färg|glitter|rainbow|colou?r/.test(s)) return 'rainbow';
+  if (/studs|snurr|former|animation|lager|slow motion|bounce|spin|shape/.test(s)) return 'bounce';
+  if (i === 0 || /tittar|upp mot|himmel|look|sky/.test(s)) return 'look';
+  return (['bounce', 'rainbow', 'look'] as Mode[])[i % 3];
+}
+
+function createRenderer(canvas: HTMLCanvasElement, job: Job) {
+  const c = canvas.getContext('2d') as Ctx;
+  const W = canvas.width;
+  const H = canvas.height;
+  const k = Math.min(W, H) / 270; // skala, så samma ritning funkar för 9:16 och 16:9
+  const kids = job.audience === 'barn';
+  const scenes = job.video!.scenes;
+  const modes = scenes.map((sc, i) => pickMode(`${sc.visual} ${sc.narration}`, i, scenes.length));
+  const robotColor = kids ? '#FF6FB5' : '#4F8CFF';
+  const groundY = H * 0.8;
+  const stars = Array.from({ length: 60 }, () => ({ x: Math.random() * W, y: Math.random() * groundY * 0.75, p: Math.random() * 6 }));
+
+  function robot(x: number, y: number, t: number, mode: Mode) {
+    const bob = Math.sin(t * 4) * 3;
+    c.save();
+    c.translate(x, y + bob * k);
+    c.scale(k, k);
+    // ben och fötter
+    c.fillStyle = '#9AA1B5';
+    c.fillRect(-16, 40, 10, 22);
+    c.fillRect(6, 40, 10, 22);
+    c.fillStyle = robotColor;
+    c.fillRect(-20, 58, 16, 8);
+    c.fillRect(4, 58, 16, 8);
+    // kropp
+    c.fillRect(-26, 0, 52, 44);
+    c.fillStyle = '#EEF1F7';
+    c.fillRect(-12, 10, 24, 16);
+    c.fillStyle = robotColor;
+    c.beginPath();
+    c.arc(0, 18, 3 + Math.abs(Math.sin(t * 5)) * 1.5, 0, Math.PI * 2);
+    c.fill();
+    // armar
+    const right = mode === 'wave' ? -2.4 + Math.sin(t * 8) * 0.5 : mode === 'bounce' ? Math.sin(t * 6) * 0.6 : mode === 'look' ? -0.5 : 0.15;
+    const left = mode === 'bounce' ? -Math.sin(t * 6) * 0.6 : mode === 'rainbow' ? 0.9 + Math.sin(t * 3) * 0.2 : -0.15;
+    for (const [ax, rot] of [[30, right], [-30, -left]] as [number, number][]) {
+      c.save();
+      c.translate(ax, 6);
+      c.rotate(rot);
+      c.fillStyle = '#9AA1B5';
+      c.fillRect(-4, 0, 8, 30);
+      c.fillStyle = robotColor;
+      c.beginPath();
+      c.arc(0, 32, 7, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+    // huvud, visir, ögon
+    c.fillStyle = '#EEF1F7';
+    c.fillRect(-26, -40, 52, 36);
+    c.fillStyle = '#1C2033';
+    c.fillRect(-20, -32, 40, 18);
+    const blink = t % 3.2 < 0.12 ? 1 : 7;
+    const look = mode === 'look' ? -3 : 0;
+    c.fillStyle = robotColor;
+    c.fillRect(-13, -26 + look, 9, blink);
+    c.fillRect(4, -26 + look, 9, blink);
+    // antenn
+    c.fillStyle = '#9AA1B5';
+    c.fillRect(-1, -54, 2, 14);
+    c.fillStyle = robotColor;
+    c.beginPath();
+    c.arc(0, -56, 5 + Math.abs(Math.sin(t * 5)) * 2, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function wrap(text: string, maxWidth: number) {
+    const lines: string[] = [];
+    let cur = '';
+    for (const w of text.split(/\s+/)) {
+      const test = cur ? `${cur} ${w}` : w;
+      if (c.measureText(test).width > maxWidth && cur) {
+        lines.push(cur);
+        cur = w;
+      } else cur = test;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  /** Ritar en bildruta. t = total tid, lt = tid i scenen, reveal = andel av repliken som visas. */
+  function draw(i: number, t: number, lt: number, reveal: number) {
+    const sc = scenes[i];
+    const mode = modes[i];
+    const night = mode === 'night' || !kids;
+    c.fillStyle = mode === 'night' ? (kids ? '#2B2F5C' : '#0E1224') : (kids ? KIDS_BG : ADULT_BG)[i % 6];
+    c.fillRect(0, 0, W, H);
+
+    if (night) {
+      for (const s of stars) {
+        c.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t * 2 + s.p));
+        c.fillStyle = '#ffffff';
+        c.fillRect(s.x, s.y, 2 * k, 2 * k);
+      }
+      c.globalAlpha = 1;
+      if (mode === 'night') {
+        c.fillStyle = '#FFF4C2';
+        c.beginPath();
+        c.arc(W - 55 * k, 65 * k, 22 * k, 0, Math.PI * 2);
+        c.fill();
+      }
+    } else {
+      c.fillStyle = '#FFD45E';
+      c.beginPath();
+      c.arc(W - 55 * k, 70 * k, (24 + Math.sin(t * 2) * 2) * k, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      for (const [speed, y, off] of [[12, 95, 0], [8, 145, 160]]) {
+        const x = ((t * speed * k + off * k) % (W + 80 * k)) - 60 * k;
+        c.beginPath();
+        c.arc(x, y * k, 14 * k, 0, Math.PI * 2);
+        c.arc(x + 16 * k, (y - 6) * k, 16 * k, 0, Math.PI * 2);
+        c.arc(x + 32 * k, y * k, 13 * k, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+
+    if (mode === 'rainbow') {
+      const r = Math.min(W / 2 - 12, 150 * k);
+      RAINBOW.forEach((col, n) => {
+        c.strokeStyle = col;
+        c.lineWidth = 7 * k;
+        c.beginPath();
+        c.arc(W / 2, groundY - 20 * k, r - n * 8 * k, Math.PI, Math.PI + Math.PI * Math.min(1, lt / 1.5));
+        c.stroke();
+      });
+    }
+    if (mode === 'bounce') {
+      for (let n = 0; n < 8; n++) {
+        const x = (n * 47 * k + t * 60 * k) % W;
+        const y = groundY * 0.35 + Math.abs(Math.sin(t * 3 + n)) * groundY * 0.22;
+        c.fillStyle = kids ? RAINBOW[n % RAINBOW.length] : '#7FD6C2';
+        c.beginPath();
+        c.arc(x, y, 6 * k, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+
+    c.fillStyle = mode === 'night' ? (kids ? '#3B4A7A' : '#1A2035') : (kids ? KIDS_GROUND : ADULT_GROUND)[i % 6];
+    c.fillRect(0, groundY, W, H - groundY);
+    robot(W / 2, groundY - 64 * k, t, mode);
+
+    // rubriktext som tonar in
+    const title = sc.onScreenText || '';
+    if (title) {
+      const a = Math.min(1, lt * 3);
+      c.globalAlpha = a;
+      c.fillStyle = '#ffffff';
+      c.strokeStyle = 'rgba(0,0,0,0.35)';
+      c.lineWidth = 4 * k;
+      c.font = `600 ${Math.round(20 * k)}px Fredoka, system-ui, sans-serif`;
+      c.textAlign = 'center';
+      const lines = wrap(title, W - 40 * k);
+      lines.forEach((l, n) => {
+        const y = (46 + n * 24 + (1 - a) * 10) * k;
+        c.strokeText(l, W / 2, y);
+        c.fillText(l, W / 2, y);
+      });
+      c.globalAlpha = 1;
+    }
+
+    // undertexter som skrivs fram i takt med rösten
+    const words = sc.narration.split(/\s+/);
+    const shown = words.slice(0, Math.max(0, Math.ceil(words.length * reveal))).join(' ');
+    if (shown) {
+      c.font = `${Math.round(14 * k)}px Fredoka, system-ui, sans-serif`;
+      c.textAlign = 'center';
+      const lines = wrap(shown, W - 56 * k);
+      const lh = 20 * k;
+      const bh = lines.length * lh + 14 * k;
+      const by = H - bh - 18 * k;
+      c.fillStyle = 'rgba(0,0,0,0.6)';
+      c.fillRect(16 * k, by, W - 32 * k, bh);
+      c.fillStyle = '#ffffff';
+      lines.forEach((l, n) => c.fillText(l, W / 2, by + 22 * k + n * lh));
+    }
+  }
+
+  function end() {
+    c.fillStyle = 'rgba(0,0,0,0.55)';
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = '#ffffff';
+    c.textAlign = 'center';
+    c.font = `600 ${Math.round(22 * k)}px Fredoka, system-ui, sans-serif`;
+    c.fillText('Slut', W / 2, H / 2);
+  }
+
+  return { draw, end, count: scenes.length };
+}
+
+/** Visar första bilden innan man trycker på play. */
+export function drawPoster(canvas: HTMLCanvasElement, job: Job) {
+  createRenderer(canvas, job).draw(0, 0, 1, 0);
+}
+
+/** Spelar upp alla scener med animation, undertexter och webbläsarens röst. */
+export function playScenes(canvas: HTMLCanvasElement, job: Job) {
+  const r = createRenderer(canvas, job);
+  const scenes = job.video!.scenes;
+  const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
+  const start = performance.now();
+  let index = 0;
+  let sceneStart = start;
+  let stopped = false;
+  let finished = false;
+  let timer = 0;
+  let raf = 0;
+
+  const next = () => {
+    if (stopped) return;
+    index += 1;
+    if (index >= scenes.length) {
+      finished = true;
+      return;
+    }
+    playScene();
+  };
+
+  const playScene = () => {
+    sceneStart = performance.now();
+    const sc = scenes[index];
+    const fallback = () => (timer = window.setTimeout(next, sc.duration * 1000));
+    if (!synth) return fallback();
+    const u = new SpeechSynthesisUtterance(sc.narration);
+    u.lang = job.language === 'en' ? 'en-US' : 'sv-SE';
+    u.rate = job.audience === 'barn' ? 0.95 : 1.05;
+    u.pitch = job.audience === 'barn' ? 1.2 : 1;
+    u.onend = () => !stopped && (timer = window.setTimeout(next, 300));
+    u.onerror = fallback;
+    synth.speak(u);
+  };
+
+  const frame = (now: number) => {
+    if (stopped) return;
+    const i = Math.min(index, scenes.length - 1);
+    const lt = (now - sceneStart) / 1000;
+    r.draw(i, (now - start) / 1000, lt, finished ? 1 : Math.min(1, lt / Math.max(1, scenes[i].duration * 0.85)));
+    if (finished) r.end();
+    raf = requestAnimationFrame(frame);
+  };
+
+  synth?.cancel();
+  playScene();
+  raf = requestAnimationFrame(frame);
+
+  return {
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+      synth?.cancel();
+    },
+  };
+}
