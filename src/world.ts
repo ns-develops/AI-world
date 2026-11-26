@@ -7,6 +7,7 @@ import type { AgentId, AgentStatus } from './types';
 const STATION_RADIUS = 15;
 const ROAD_RADIUS = 10.5;
 const WALK_TIME = 2.2;
+const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "App Commercial Content Creator"
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 type Task =
@@ -97,7 +98,7 @@ export class World {
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = Math.PI / 2.25;
     this.controls.minDistance = 14;
-    this.controls.maxDistance = 100;
+    this.controls.maxDistance = 160;
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.25;
     this.renderer.domElement.addEventListener('pointerdown', () => (this.controls.autoRotate = false));
@@ -115,7 +116,7 @@ export class World {
   private buildEnvironment() {
     const s = this.scene;
     s.background = new THREE.Color(0xbfe6ff);
-    s.fog = new THREE.Fog(0xbfe6ff, 60, 140);
+    s.fog = new THREE.Fog(0xbfe6ff, 90, 210);
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x8fbf7a, 1.4);
     s.add(this.hemi);
@@ -173,6 +174,7 @@ export class World {
     }
 
     this.buildDock(s);
+    this.buildSecondIsland(s, new THREE.Vector3(...ISLAND2));
 
     // Moln
     const cloudMat = mat(0xffffff, { roughness: 1, transparent: true });
@@ -208,6 +210,59 @@ export class World {
       c.position.set(-60 + Math.random() * 120, 18 + Math.random() * 8, -50 + Math.random() * 100);
       this.clouds.push(c);
       s.add(c);
+    }
+  }
+
+  // ---------- Ö 2: App Commercial Content Creator (agenterna byggs senare) ----------
+  private buildSecondIsland(s: THREE.Scene, center: THREE.Vector3) {
+    const g = new THREE.Group();
+    g.position.copy(center);
+    s.add(g);
+
+    g.add(mesh(new THREE.CylinderGeometry(22, 20, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0));
+    const road = new THREE.Mesh(new THREE.RingGeometry(ROAD_RADIUS - 1.1, ROAD_RADIUS + 1.1, 96), mat(0xe9dcc0));
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.02;
+    road.receiveShadow = true;
+    g.add(road);
+
+    // Torget i mitten
+    g.add(mesh(new THREE.CylinderGeometry(4.2, 4.6, 0.4, 48), mat(0xfaf6ee), 0, 0.2, 0));
+    g.add(mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.4, 12), mat(0xd7d2c8), 0, 1.4, 0));
+    const core = mesh(new THREE.OctahedronGeometry(1.3, 0), mat(0xffffff, { emissive: 0xff6fb5, emissiveIntensity: 0.6, flatShading: true }), 0, 3.2, 0);
+    core.name = 'core2';
+    g.add(core);
+    const label = this.makeLabel('App Commercial Content Creator', 'world-title');
+    label.position.set(0, 5.2, 0);
+    g.add(label);
+
+    // Tomma platser där agenternas stationer ska stå
+    const white = mat(0xfaf7f2);
+    const accent = mat(0xff6fb5);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      g.add(mesh(new THREE.CylinderGeometry(3.2, 3.5, 0.4, 40), white, Math.cos(a) * 14, 0.2, Math.sin(a) * 14));
+      g.add(mesh(new THREE.TorusGeometry(3.3, 0.1, 8, 48).rotateX(Math.PI / 2), accent, Math.cos(a) * 14, 0.42, Math.sin(a) * 14));
+    }
+
+    // Träd
+    const trunk = mat(0x8a5a3b);
+    const leaves = [mat(0x5fb25a, { flatShading: true }), mat(0x4e9f55, { flatShading: true }), mat(0x77c26a, { flatShading: true })];
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 17.5 + Math.random() * 3.5;
+      const tree = new THREE.Group();
+      tree.add(mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.2, 6), trunk, 0, 0.6, 0));
+      tree.add(mesh(new THREE.ConeGeometry(1, 2.2, 7), leaves[i % 3], 0, 2.1, 0));
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      tree.scale.setScalar(0.7 + Math.random() * 0.6);
+      g.add(tree);
+    }
+    // Några runda buskar på torget-sidan av vägen
+    const bush = mat(0x6dbb5e, { flatShading: true });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.3;
+      g.add(mesh(new THREE.IcosahedronGeometry(0.6, 0), bush, Math.cos(a) * 6.5, 0.4, Math.sin(a) * 6.5));
     }
   }
 
@@ -557,6 +612,11 @@ export class World {
     if (core) {
       core.rotation.y += dt * 0.6;
       core.position.y = 3.2 + Math.sin(t * 1.5) * 0.2;
+    }
+    const core2 = this.scene.getObjectByName('core2');
+    if (core2) {
+      core2.rotation.y -= dt * 0.6;
+      core2.position.y = 3.2 + Math.sin(t * 1.5 + 1) * 0.2;
     }
     for (const c of this.clouds) {
       c.position.x += dt * 0.8;
