@@ -22,7 +22,7 @@ export class UI {
   constructor(root: HTMLElement) {
     root.innerHTML = `
       <header class="topbar">
-        <div class="brand">🌍 <b>AI-World</b><span>Faceless Studio</span></div>
+        <div class="brand">🌍 <b>AI-World</b></div>
         <div class="pill" id="mode">ansluter…</div>
         <button class="pill approve-pill" id="pending" hidden>👑 <span></span> väntar på dig</button>
       </header>
