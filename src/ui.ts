@@ -27,8 +27,14 @@ export class UI {
         <div class="pill" id="mode">ansluter…</div>
         <button class="pill approve-pill" id="pending" hidden>👑 <span></span> väntar på dig</button>
       </header>
-      <aside class="panel">
-        <section class="card">
+      <aside class="panel" id="panel" data-tab="new">
+        <nav class="tabs">
+          <button type="button" data-tab="new" class="active">Ny produktion</button>
+          <button type="button" data-tab="jobs">Avsnitt</button>
+          <button type="button" data-tab="log">Chatt</button>
+          <button type="button" class="toggle" aria-label="Fäll ihop panelen">▾</button>
+        </nav>
+        <section class="card" data-tab="new">
           <h2>Ny produktion</h2>
           <form id="new">
             <label>Serie<input name="series" required maxlength="80" placeholder="t.ex. Lilla Varför" /></label>
@@ -50,11 +56,11 @@ export class UI {
             <p class="error" id="form-error"></p>
           </form>
         </section>
-        <section class="card">
+        <section class="card" data-tab="jobs">
           <h2>Avsnitt</h2>
           <ul class="jobs" id="jobs"><li class="empty">Inga avsnitt än.</li></ul>
         </section>
-        <section class="card grow">
+        <section class="card grow" data-tab="log">
           <h2>Agentchatt <button class="link" id="clear-filter" hidden>visa alla</button></h2>
           <ul class="log" id="log"></ul>
         </section>
@@ -62,6 +68,14 @@ export class UI {
       <div class="modal" id="modal" hidden></div>
     `;
     for (const id of ['mode', 'pending', 'jobs', 'log', 'modal', 'clear-filter', 'form-error']) this.els[id] = root.querySelector(`#${id}`)!;
+
+    // Mobil: panelen blir ett utfällbart ark med flikar
+    const panel = root.querySelector<HTMLElement>('#panel')!;
+    this.els.panel = panel;
+    root.querySelectorAll<HTMLButtonElement>('.tabs [data-tab]').forEach((btn) =>
+      btn.addEventListener('click', () => this.showTab(btn.dataset.tab!)),
+    );
+    root.querySelector('.tabs .toggle')!.addEventListener('click', () => this.setCollapsed(!panel.classList.contains('collapsed')));
 
     const form = root.querySelector<HTMLFormElement>('#new')!;
     form.addEventListener('submit', async (e) => {
@@ -71,6 +85,11 @@ export class UI {
       try {
         await api.createJob({ series: data.series, audience: data.audience, topic: data.topic, language: data.language, format: data.format });
         (form.elements.namedItem('topic') as HTMLInputElement).value = '';
+        if (window.matchMedia('(max-width: 800px)').matches) {
+          (document.activeElement as HTMLElement | null)?.blur();
+          this.showTab('log');
+          this.setCollapsed(true);
+        }
       } catch (err) {
         this.els['form-error'].textContent = (err as Error).message;
       }
@@ -125,8 +144,24 @@ export class UI {
     if (!this.filter || this.filter === agent) this.els.log.prepend(this.logItem(this.logs[this.logs.length - 1]));
   }
 
+  showTab(tab: string) {
+    const panel = this.els.panel;
+    panel.dataset.tab = tab;
+    panel.querySelectorAll<HTMLButtonElement>('.tabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    this.setCollapsed(false);
+  }
+
+  setCollapsed(collapsed: boolean) {
+    const panel = this.els.panel;
+    panel.classList.toggle('collapsed', collapsed);
+    const t = panel.querySelector<HTMLButtonElement>('.tabs .toggle')!;
+    t.textContent = collapsed ? '▴' : '▾';
+    t.setAttribute('aria-label', collapsed ? 'Fäll ut panelen' : 'Fäll ihop panelen');
+  }
+
   setFilter(agent: AgentId | null) {
     this.filter = agent;
+    if (agent && this.els.panel && window.matchMedia('(max-width: 800px)').matches) this.showTab('log');
     this.els['clear-filter'].hidden = !agent;
     this.els.log.innerHTML = '';
     for (const l of this.logs.filter((l) => !agent || l.agent === agent)) this.els.log.prepend(this.logItem(l));

@@ -62,6 +62,7 @@ export class World {
     const { clientWidth: w, clientHeight: h } = container;
     this.camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 500);
     this.camera.position.set(0, 26, 36);
+    if (w / h < 0.8) this.camera.position.set(0, 44, 62); // stående mobil: längre bort så hela ön syns
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -80,11 +81,12 @@ export class World {
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = Math.PI / 2.25;
     this.controls.minDistance = 14;
-    this.controls.maxDistance = 75;
+    this.controls.maxDistance = 100;
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.25;
     this.renderer.domElement.addEventListener('pointerdown', () => (this.controls.autoRotate = false));
 
+    this.fitCamera();
     this.buildEnvironment();
     ORDER.forEach((id, i) => this.buildStation(id, (i / ORDER.length) * Math.PI * 2));
 
@@ -545,10 +547,18 @@ export class World {
     if (id) this.onSelect(id);
   }
 
-  private resize() {
+  /** På stående skärmar flyttas bilden uppåt så att ön inte hamnar bakom panelen. */
+  private fitCamera() {
     const { clientWidth: w, clientHeight: h } = this.container;
     this.camera.aspect = w / h;
+    if (w / h < 0.8) this.camera.setViewOffset(w, h, 0, h * 0.2, w, h);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+  }
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.container;
+    this.fitCamera();
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);
   }
