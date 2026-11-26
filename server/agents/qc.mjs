@@ -1,0 +1,91 @@
+import { askClaudeJson } from '../claude.mjs';
+import { config } from '../config.mjs';
+import { sleep, wordCount } from './shared.mjs';
+
+const KIDS_BLOCKLIST = ['döda', 'blod', 'vapen', 'skräck', 'läskig', 'köp nu', 'länk i bio', 'kill', 'blood', 'gun'];
+const IP_WORDS = ['disney', 'marvel', 'pokemon', 'pokémon', 'mario', 'elsa', 'spider-man', 'pixar', 'nintendo', 'logo'];
+
+function localChecks(job) {
+  const issues = [];
+  const v = job.video;
+  const s = job.script;
+  const text = s.scenes.map((x) => `${x.narration} ${x.visual}`).join(' ').toLowerCase();
+
+  // Ljud: talat tempo och längd
+  const audio = { ok: true, note: `${v.durationSec} s berättarröst, röst: ${v.voice}` };
+  const max = job.format === 'long' ? 330 : 60;
+  if (v.durationSec > max) {
+    audio.ok = false;
+    issues.push(`Videon är ${v.durationSec} s – max ${max} s för formatet. Korta manuset.`);
+  }
+  const long = s.scenes.filter((x) => wordCount(x.narration) > (job.audience === 'barn' ? 22 : 35));
+  if (long.length) {
+    audio.ok = false;
+    issues.push(`${long.length} scen(er) har för långa repliker för målgruppen.`);
+  }
+
+  // Bild: alla scener har bild och licens
+  const visual = { ok: true, note: `${v.scenes.length} scener, ${v.aspect}, ${v.subtitleCount} undertextrader` };
+  if (v.scenes.some((x) => !x.visual || !x.asset?.license)) {
+    visual.ok = false;
+    issues.push('Någon scen saknar bildbeskrivning eller licens.');
+  }
+
+  // Upphovsrätt
+  const ipHits = IP_WORDS.filter((w) => text.includes(w));
+  const copyright = { ok: ipHits.length === 0, note: ipHits.length ? `Skyddade namn: ${ipHits.join(', ')}` : 'Bara egna illustrationer och licensfri stock' };
+  if (ipHits.length) issues.push(`Upphovsrättsrisk: ${ipHits.join(', ')} förekommer i manuset.`);
+
+  // Barnsäkerhet
+  if (job.audience === 'barn') {
+    const hits = KIDS_BLOCKLIST.filter((w) => text.includes(w));
+    if (hits.length) issues.push(`Olämpligt för barn: ${hits.join(', ')}.`);
+  }
+  return { audio, visual, copyright, issues };
+}
+
+export async function run(job, ctx) {
+  ctx.say('Kontrollerar ljud, bild och upphovsrätt…');
+  const local = localChecks(job);
+  let facts;
+  const issues = [...local.issues];
+
+  if (config.useClaude) {
+    ctx.say('Faktagranskar manuset mot researchen…');
+    const review = await askClaudeJson({
+      maxTokens: 2000,
+      system:
+        'Du är Quality Control Agent i en YouTube-studio. Var noggrann och ärlig. Svara ENDAST med JSON.',
+      prompt: [
+        `Målgrupp: ${job.audience}. Serie: ${job.series}.`,
+        'Research (verifierade fakta):',
+        ...job.research.facts.map((f) => `- ${f.claim} [${f.source}]`),
+        '',
+        'Manus:',
+        JSON.stringify(job.script),
+        '',
+        'Granska: 1) påståenden i manuset som inte stöds av researchen eller är fel,',
+        '2) olämpligt innehåll för målgruppen, 3) upphovsrätts- eller varumärkesrisker i bildbeskrivningar,',
+        '4) YouTube-policyrisker.',
+        'Returnera JSON: {"factsOk": boolean, "factsNote": string, "issues": string[]}',
+        'Lista bara riktiga problem i issues – tom lista om allt är bra.',
+      ].join('\n'),
+    });
+    facts = { ok: review.factsOk, note: review.factsNote };
+    issues.push(...(review.issues || []));
+  } else {
+    await sleep(1800);
+    facts = { ok: true, note: 'Mock-läge: fakta inte verifierade mot riktiga källor' };
+    // Simulera att QC ibland hittar något, så du ser loopen tillbaka till Script Agent.
+    if (job.revisions === 0 && Math.random() < 0.4) {
+      facts = { ok: false, note: 'Hooken lovar mer än videon levererar' };
+      issues.push('Hooken lovar mer än videon levererar – gör den mer exakt.');
+    }
+  }
+
+  const checks = { fakta: facts, ljud: local.audio, bild: local.visual, upphovsratt: local.copyright };
+  const okCount = Object.values(checks).filter((c) => c.ok).length;
+  const passed = issues.length === 0;
+  ctx.say(passed ? 'Allt ser bra ut! ✔' : `Hittade ${issues.length} problem – skickar tillbaka.`);
+  return { passed, score: Math.round((okCount / 4) * 100), checks, issues };
+}

@@ -1,0 +1,561 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { AGENTS, ORDER } from './agents';
+import type { AgentId, AgentStatus } from './types';
+
+const STATION_RADIUS = 15;
+const ROAD_RADIUS = 10.5;
+const WALK_TIME = 2.2; // sekunder för att gå till nästa station
+
+type Task =
+  | { kind: 'walk'; points: THREE.Vector3[]; speed: number }
+  | { kind: 'call'; fn: () => void }
+  | { kind: 'wait'; time: number };
+
+interface Agent {
+  id: AgentId;
+  angle: number;
+  home: THREE.Vector3;
+  body: THREE.Group;
+  bubble: CSS2DObject;
+  bubbleTimer: number;
+  status: AgentStatus;
+  queue: Task[];
+  carrying: THREE.Mesh | null;
+  walkPhase: number;
+}
+
+interface Station {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  light: THREE.PointLight;
+  label: HTMLDivElement;
+  beacon?: THREE.Mesh;
+}
+
+const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05, ...extra });
+
+function mesh(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = true;
+  o.receiveShadow = true;
+  return o;
+}
+
+export class World {
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private renderer: THREE.WebGLRenderer;
+  private labels: CSS2DRenderer;
+  private controls: OrbitControls;
+  private clock = new THREE.Clock();
+  private agents = new Map<AgentId, Agent>();
+  private stations = new Map<AgentId, Station>();
+  private clouds: THREE.Group[] = [];
+  private raycaster = new THREE.Raycaster();
+  onSelect: (id: AgentId) => void = () => {};
+
+  constructor(private container: HTMLElement) {
+    const { clientWidth: w, clientHeight: h } = container;
+    this.camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 500);
+    this.camera.position.set(0, 26, 36);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    container.appendChild(this.renderer.domElement);
+
+    this.labels = new CSS2DRenderer();
+    this.labels.setSize(w, h);
+    Object.assign(this.labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+    container.appendChild(this.labels.domElement);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.maxPolarAngle = Math.PI / 2.25;
+    this.controls.minDistance = 14;
+    this.controls.maxDistance = 75;
+    this.controls.autoRotate = true;
+    this.controls.autoRotateSpeed = 0.25;
+    this.renderer.domElement.addEventListener('pointerdown', () => (this.controls.autoRotate = false));
+
+    this.buildEnvironment();
+    ORDER.forEach((id, i) => this.buildStation(id, (i / ORDER.length) * Math.PI * 2));
+
+    window.addEventListener('resize', () => this.resize());
+    this.renderer.domElement.addEventListener('click', (e) => this.pick(e));
+    this.renderer.setAnimationLoop(() => this.tick());
+  }
+
+  // ---------- Miljö ----------
+  private buildEnvironment() {
+    const s = this.scene;
+    s.background = new THREE.Color(0xbfe6ff);
+    s.fog = new THREE.Fog(0xbfe6ff, 60, 140);
+
+    s.add(new THREE.HemisphereLight(0xffffff, 0x8fbf7a, 1.4));
+    const sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
+    sun.position.set(20, 35, 15);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35 });
+    sun.shadow.camera.updateProjectionMatrix();
+    s.add(sun);
+
+    const water = new THREE.Mesh(new THREE.CircleGeometry(200, 64), mat(0x6cc4f0, { roughness: 0.25 }));
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = -1.2;
+    s.add(water);
+
+    const island = mesh(new THREE.CylinderGeometry(24, 22, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0);
+    s.add(island);
+    const sand = mesh(new THREE.CylinderGeometry(25.5, 25.5, 0.6, 64), mat(0xf2dfa6), 0, -1.9, 0);
+    s.add(sand);
+
+    const road = new THREE.Mesh(new THREE.RingGeometry(ROAD_RADIUS - 1.1, ROAD_RADIUS + 1.1, 96), mat(0xe9dcc0));
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.02;
+    road.receiveShadow = true;
+    s.add(road);
+
+    // Torget i mitten: produktionslinans "hjärta"
+    const plaza = mesh(new THREE.CylinderGeometry(4.2, 4.6, 0.4, 48), mat(0xfaf6ee), 0, 0.2, 0);
+    s.add(plaza);
+    const core = mesh(new THREE.IcosahedronGeometry(1.3, 1), mat(0xffffff, { emissive: 0x7aa8ff, emissiveIntensity: 0.6, flatShading: true }), 0, 3.2, 0);
+    core.name = 'core';
+    s.add(core);
+    s.add(mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.4, 12), mat(0xd7d2c8), 0, 1.4, 0));
+    const centerLabel = this.makeLabel('AI-World Studio', 'world-title');
+    centerLabel.position.set(0, 5.2, 0);
+    s.add(centerLabel);
+
+    // Träd
+    const trunk = mat(0x8a5a3b);
+    const leaves = [mat(0x5fb25a, { flatShading: true }), mat(0x4e9f55, { flatShading: true }), mat(0x77c26a, { flatShading: true })];
+    for (let i = 0; i < 46; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 19 + Math.random() * 4;
+      const tree = new THREE.Group();
+      const sc = 0.7 + Math.random() * 0.6;
+      tree.add(mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.2, 6), trunk, 0, 0.6, 0));
+      tree.add(mesh(new THREE.ConeGeometry(1, 2.2, 7), leaves[i % 3], 0, 2.1, 0));
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      tree.scale.setScalar(sc);
+      s.add(tree);
+    }
+
+    // Moln
+    const cloudMat = mat(0xffffff, { roughness: 1 });
+    for (let i = 0; i < 7; i++) {
+      const c = new THREE.Group();
+      for (let k = 0; k < 4; k++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(1.4 + Math.random(), 12, 10), cloudMat);
+        puff.position.set(k * 1.6 - 2.4, Math.random() * 0.6, Math.random() * 1.2);
+        c.add(puff);
+      }
+      c.position.set(-60 + Math.random() * 120, 18 + Math.random() * 8, -50 + Math.random() * 100);
+      this.clouds.push(c);
+      s.add(c);
+    }
+  }
+
+  // ---------- Stationer ----------
+  private buildStation(id: AgentId, angle: number) {
+    const info = AGENTS[id];
+    const g = new THREE.Group();
+    g.position.set(Math.cos(angle) * STATION_RADIUS, 0, Math.sin(angle) * STATION_RADIUS);
+    g.lookAt(0, 0, 0);
+    this.scene.add(g);
+
+    const accent = mat(info.color);
+    const white = mat(0xfaf7f2);
+    const dark = mat(0x2d3142);
+    g.add(mesh(new THREE.CylinderGeometry(3.6, 3.9, 0.5, 40), white, 0, 0.25, 0));
+    g.add(mesh(new THREE.TorusGeometry(3.7, 0.12, 8, 48).rotateX(Math.PI / 2), accent, 0, 0.5, 0));
+
+    let beacon: THREE.Mesh | undefined;
+    switch (id) {
+      case 'research': {
+        for (let i = 0; i < 3; i++) {
+          g.add(mesh(new THREE.BoxGeometry(1.2, 2.6, 0.6), mat(0x8a5a3b), -1.5 + i * 1.5, 1.8, -1.6));
+          for (let b = 0; b < 3; b++)
+            g.add(mesh(new THREE.BoxGeometry(1, 0.55, 0.5), mat([0x4f8cff, 0xffc857, 0xff6b6b][(i + b) % 3]), -1.5 + i * 1.5, 0.95 + b * 0.75, -1.35));
+        }
+        const globe = mesh(new THREE.SphereGeometry(0.7, 24, 16), mat(0x4f8cff, { emissive: 0x1d3f8a, emissiveIntensity: 0.3 }), 1.6, 1.9, 0.6);
+        globe.name = 'spin';
+        g.add(globe);
+        g.add(mesh(new THREE.CylinderGeometry(0.1, 0.4, 1.2, 10), dark, 1.6, 0.95, 0.6));
+        break;
+      }
+      case 'script': {
+        g.add(mesh(new THREE.BoxGeometry(3, 0.2, 1.6), mat(0xc79a6a), 0, 1.4, -0.6));
+        for (const x of [-1.3, 1.3]) g.add(mesh(new THREE.BoxGeometry(0.2, 0.9, 1.4), mat(0xa07850), x, 0.95, -0.6));
+        g.add(mesh(new THREE.BoxGeometry(1.1, 0.4, 0.8), dark, 0, 1.7, -0.7));
+        for (let i = 0; i < 4; i++) {
+          const paper = mesh(new THREE.PlaneGeometry(0.6, 0.8), mat(0xffffff, { side: THREE.DoubleSide }), -1 + i * 0.6, 2.6 + (i % 2) * 0.5, -1);
+          paper.name = 'float';
+          paper.userData.offset = i;
+          g.add(paper);
+        }
+        break;
+      }
+      case 'video': {
+        g.add(mesh(new THREE.BoxGeometry(3.6, 2.2, 0.2), dark, 0, 2.4, -1.8));
+        const screen = mesh(new THREE.PlaneGeometry(3.3, 1.9), mat(0xff8a3d, { emissive: 0xff8a3d, emissiveIntensity: 0.5 }), 0, 2.4, -1.68);
+        screen.name = 'screen';
+        g.add(screen);
+        const cam = new THREE.Group();
+        cam.add(mesh(new THREE.BoxGeometry(0.9, 0.7, 1.2), dark));
+        cam.add(mesh(new THREE.CylinderGeometry(0.3, 0.35, 0.5, 16).rotateX(Math.PI / 2), mat(0x555a6e), 0, 0, -0.8));
+        cam.position.set(1.6, 1.9, 0.8);
+        g.add(cam);
+        for (const [x, z] of [[1.3, 1.1], [1.9, 1.1], [1.6, 0.5]])
+          g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6), dark, x, 0.9, z));
+        break;
+      }
+      case 'qc': {
+        const lens = mesh(new THREE.TorusGeometry(0.9, 0.16, 12, 32), mat(0x2ec4a6), 0, 2.6, -1.2);
+        lens.name = 'spin';
+        g.add(lens);
+        g.add(mesh(new THREE.CircleGeometry(0.85, 32), mat(0xbff3ea, { transparent: true, opacity: 0.6 }), 0, 2.6, -1.2));
+        g.add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.6, 8), dark, 0, 1.1, -1.2));
+        g.add(mesh(new THREE.BoxGeometry(1.4, 1.8, 0.1), white, -1.8, 1.6, -0.6));
+        for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.25, 0.25, 0.05), mat(0x2ec4a6), -2.2, 2.1 - i * 0.5, -0.53));
+        break;
+      }
+      case 'ceo': {
+        const gold = mat(0xf5c33b, { metalness: 0.5, roughness: 0.35 });
+        g.add(mesh(new THREE.BoxGeometry(3, 0.25, 1.4), gold, 0, 1.4, -0.4));
+        g.add(mesh(new THREE.BoxGeometry(2.8, 1.1, 1.2), mat(0x6b3e26), 0, 0.8, -0.4));
+        g.add(mesh(new THREE.BoxGeometry(1.4, 2.6, 0.3), mat(0x7a1f3d), 0, 1.8, -1.6));
+        g.add(mesh(new THREE.BoxGeometry(1.1, 0.7, 0.08), dark, 0.6, 1.9, -0.6));
+        beacon = mesh(new THREE.ConeGeometry(0.5, 0.9, 5), mat(0xf5c33b, { emissive: 0xf5a700, emissiveIntensity: 0.2 }), 0, 4.2, -1.6);
+        beacon.rotation.x = Math.PI;
+        g.add(beacon);
+        break;
+      }
+      case 'publisher': {
+        for (let i = 0; i < 4; i++)
+          g.add(mesh(new THREE.CylinderGeometry(0.5 - i * 0.1, 0.6 - i * 0.1, 1.2, 8), i % 2 ? white : accent, 0, 1.1 + i * 1.2, -1.2));
+        const dish = mesh(new THREE.SphereGeometry(0.9, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2.4), white, 0, 5.6, -1.2);
+        dish.rotation.x = -0.6;
+        dish.name = 'spinY';
+        g.add(dish);
+        g.add(mesh(new THREE.BoxGeometry(1.6, 1.1, 0.25), accent, 1.9, 1.4, 0));
+        g.add(mesh(new THREE.ConeGeometry(0.3, 0.5, 3).rotateZ(-Math.PI / 2), white, 1.95, 1.4, 0.14));
+        break;
+      }
+    }
+
+    const ring = mesh(new THREE.TorusGeometry(4.3, 0.08, 8, 64).rotateX(Math.PI / 2), mat(info.color, { emissive: info.color, emissiveIntensity: 1 }), 0, 0.6, 0);
+    ring.visible = false;
+    g.add(ring);
+    const light = new THREE.PointLight(info.color, 0, 10);
+    light.position.set(0, 3, 0);
+    g.add(light);
+
+    const el = document.createElement('div');
+    el.className = 'station-label';
+    el.style.setProperty('--c', info.css);
+    el.innerHTML = `<span><b>${info.name}</b><small>${info.role}</small></span><i class="dot"></i>`;
+    el.addEventListener('click', () => this.onSelect(id));
+    const label = new CSS2DObject(el);
+    label.position.set(0, id === 'publisher' ? 7.2 : 5.4, 0);
+    g.add(label);
+
+    this.stations.set(id, { group: g, ring, light, label: el, beacon });
+    this.buildAgent(id, angle);
+  }
+
+  // ---------- Agenter ----------
+  private buildAgent(id: AgentId, angle: number) {
+    const info = AGENTS[id];
+    const body = new THREE.Group();
+    const color = mat(info.color);
+    const metal = mat(0x9aa1b5, { metalness: 0.6, roughness: 0.35 });
+    const shell = mat(0xeef1f7, { metalness: 0.2, roughness: 0.4 });
+    const visor = mat(0x1c2033, { roughness: 0.2 });
+    const glow = mat(0xffffff, { emissive: info.color, emissiveIntensity: 1.4 });
+
+    // Ben och fötter
+    for (const x of [-0.25, 0.25]) {
+      const leg = new THREE.Group();
+      leg.add(mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.45, 10), metal, 0, 0.32, 0));
+      leg.add(mesh(new THREE.BoxGeometry(0.3, 0.14, 0.42), color, 0, 0.07, 0.06));
+      leg.position.x = x;
+      leg.name = 'leg';
+      body.add(leg);
+    }
+
+    // Kropp med bröstpanel och lampa
+    body.add(mesh(new THREE.BoxGeometry(1.0, 0.95, 0.72), color, 0, 1.05, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.58, 0.42, 0.06), shell, 0, 1.1, 0.37));
+    const chest = mesh(new THREE.SphereGeometry(0.08, 12, 10), glow, 0, 1.12, 0.41);
+    chest.name = 'chest';
+    body.add(chest);
+    body.add(mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.18, 12), metal, 0, 1.6, 0));
+
+    // Armar (vrids runt axeln när roboten går eller jobbar)
+    for (const x of [-0.64, 0.64]) {
+      const arm = new THREE.Group();
+      arm.add(mesh(new THREE.SphereGeometry(0.15, 12, 10), metal));
+      arm.add(mesh(new THREE.CapsuleGeometry(0.1, 0.45, 4, 8), metal, 0, -0.36, 0));
+      arm.add(mesh(new THREE.SphereGeometry(0.14, 12, 10), color, 0, -0.72, 0));
+      arm.position.set(x, 1.38, 0);
+      arm.name = 'arm';
+      body.add(arm);
+    }
+
+    // Huvud med visir och lysande ögon
+    body.add(mesh(new THREE.BoxGeometry(0.95, 0.7, 0.75), shell, 0, 2.05, 0));
+    body.add(mesh(new THREE.BoxGeometry(0.78, 0.38, 0.05), visor, 0, 2.06, 0.38));
+    for (const x of [-0.18, 0.18]) {
+      const eye = mesh(new THREE.BoxGeometry(0.16, 0.12, 0.03), glow, x, 2.08, 0.41);
+      eye.name = 'eye';
+      body.add(eye);
+    }
+    for (const x of [-0.5, 0.5]) body.add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 12).rotateZ(Math.PI / 2), color, x, 2.05, 0));
+
+    if (id === 'ceo') {
+      body.add(mesh(new THREE.CylinderGeometry(0.4, 0.36, 0.32, 5, 1, true), mat(0xf5c33b, { metalness: 0.7, roughness: 0.25, side: THREE.DoubleSide }), 0, 2.56, 0));
+    } else {
+      body.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 6), metal, 0, 2.6, 0));
+      const tip = mesh(new THREE.SphereGeometry(0.1, 10, 10), glow, 0, 2.85, 0);
+      tip.name = 'tip';
+      body.add(tip);
+    }
+    body.traverse((o) => (o.userData.agent = id));
+
+    const home = new THREE.Vector3(Math.cos(angle) * (ROAD_RADIUS + 1.5), 0, Math.sin(angle) * (ROAD_RADIUS + 1.5));
+    body.position.copy(home);
+    body.lookAt(0, 0, 0);
+    this.scene.add(body);
+
+    const bubbleEl = document.createElement('div');
+    bubbleEl.className = 'bubble';
+    bubbleEl.style.setProperty('--c', info.css);
+    const bubble = new CSS2DObject(bubbleEl);
+    bubble.position.set(0, 3.6, 0);
+    bubble.visible = false;
+    body.add(bubble);
+
+    this.agents.set(id, { id, angle, home, body, bubble, bubbleTimer: 0, status: 'idle', queue: [], carrying: null, walkPhase: 0 });
+  }
+
+  private makeLabel(text: string, cls: string) {
+    const el = document.createElement('div');
+    el.className = cls;
+    el.textContent = text;
+    return new CSS2DObject(el);
+  }
+
+  // ---------- Publikt API ----------
+  say(id: AgentId, text: string, seconds = 4.5) {
+    const a = this.agents.get(id);
+    if (!a) return;
+    (a.bubble.element as HTMLDivElement).textContent = text;
+    a.bubble.visible = true;
+    a.bubbleTimer = seconds;
+  }
+
+  setStatus(id: AgentId, status: AgentStatus) {
+    const a = this.agents.get(id);
+    const st = this.stations.get(id);
+    if (!a || !st) return;
+    a.status = status;
+    st.ring.visible = status !== 'idle';
+    st.light.intensity = status === 'idle' ? 0 : 18;
+    st.label.dataset.status = status;
+  }
+
+  handoff(from: AgentId, to: AgentId, label: string) {
+    const a = this.agents.get(from);
+    const b = this.agents.get(to);
+    if (!a || !b) return;
+
+    const pkg = mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), mat(AGENTS[from].color, { emissive: AGENTS[from].color, emissiveIntensity: 0.6 }));
+    const there = this.arcPath(a.angle, b.angle, 1.4);
+    const back = [...there].reverse();
+    const dist = pathLength([a.body.position.clone(), ...there]);
+
+    a.queue.push(
+      { kind: 'call', fn: () => { a.body.add(pkg); pkg.position.set(0, 1.4, 0.75); a.carrying = pkg; this.say(from, `Tar ${label} till ${AGENTS[to].name.split(' ')[0]}…`, 2.5); } },
+      { kind: 'walk', points: there, speed: dist / WALK_TIME },
+      { kind: 'call', fn: () => {
+          a.body.lookAt(b.body.position.x, 0, b.body.position.z);
+          this.say(from, `Här är ${label}!`, 2.5);
+          a.body.remove(pkg);
+          a.carrying = null;
+          b.body.add(pkg);
+          pkg.position.set(0, 1.4, 0.75);
+          b.carrying = pkg;
+          setTimeout(() => { b.body.remove(pkg); if (b.carrying === pkg) b.carrying = null; }, 1800);
+        } },
+      { kind: 'wait', time: 0.8 },
+      { kind: 'walk', points: [...back.slice(1), a.home.clone()], speed: dist / (WALK_TIME * 1.6) },
+      { kind: 'call', fn: () => a.body.lookAt(0, 0, 0) },
+    );
+  }
+
+  /** Punkter längs vägen runt torget från en station till en annan. */
+  private arcPath(fromAngle: number, toAngle: number, stopShort: number) {
+    let delta = toAngle - fromAngle;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    const end = toAngle - Math.sign(delta) * (stopShort / ROAD_RADIUS);
+    const steps = Math.max(3, Math.ceil(Math.abs(delta) / 0.12));
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = fromAngle + ((end - fromAngle) * i) / steps;
+      pts.push(new THREE.Vector3(Math.cos(t) * ROAD_RADIUS, 0, Math.sin(t) * ROAD_RADIUS));
+    }
+    return pts;
+  }
+
+  // ---------- Loop ----------
+  private tick() {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const t = this.clock.elapsedTime;
+
+    for (const a of this.agents.values()) this.updateAgent(a, dt, t);
+
+    for (const [id, st] of this.stations) {
+      const working = this.agents.get(id)!.status !== 'idle';
+      st.ring.rotation.y += dt * (working ? 1.5 : 0);
+      st.ring.scale.setScalar(1 + Math.sin(t * 4) * 0.02);
+      st.group.traverse((o) => {
+        if (o.name === 'spin') o.rotation.y += dt * (working ? 2.5 : 0.3);
+        if (o.name === 'spinY') o.rotation.y += dt * (working ? 1.5 : 0.2);
+        if (o.name === 'float') o.position.y = 2.8 + Math.sin(t * (working ? 4 : 1.2) + o.userData.offset) * 0.3;
+        if (o.name === 'screen') {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          m.emissiveIntensity = working ? 0.5 + Math.abs(Math.sin(t * 6)) * 0.8 : 0.35;
+        }
+      });
+      if (st.beacon) {
+        const waiting = this.agents.get('ceo')!.status === 'waiting';
+        const m = st.beacon.material as THREE.MeshStandardMaterial;
+        m.emissiveIntensity = waiting ? 0.6 + Math.abs(Math.sin(t * 3)) * 1.6 : 0.2;
+        st.beacon.position.y = 4.2 + (waiting ? Math.sin(t * 3) * 0.25 : 0);
+        st.beacon.rotation.y += dt;
+      }
+    }
+
+    const core = this.scene.getObjectByName('core');
+    if (core) {
+      core.rotation.y += dt * 0.6;
+      core.position.y = 3.2 + Math.sin(t * 1.5) * 0.2;
+    }
+    for (const c of this.clouds) {
+      c.position.x += dt * 0.8;
+      if (c.position.x > 70) c.position.x = -70;
+    }
+
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+    this.labels.render(this.scene, this.camera);
+  }
+
+  private updateAgent(a: Agent, dt: number, t: number) {
+    if (a.bubble.visible) {
+      a.bubbleTimer -= dt;
+      if (a.bubbleTimer <= 0) a.bubble.visible = false;
+    }
+
+    let walking = false;
+    let budget = dt;
+    while (a.queue.length && budget > 0) {
+      const task = a.queue[0];
+      if (task.kind === 'call') {
+        task.fn();
+        a.queue.shift();
+      } else if (task.kind === 'wait') {
+        task.time -= budget;
+        budget = 0;
+        if (task.time <= 0) a.queue.shift();
+      } else {
+        walking = true;
+        const target = task.points[0];
+        if (!target) {
+          a.queue.shift();
+          continue;
+        }
+        const pos = a.body.position;
+        const d = pos.distanceTo(target);
+        const step = task.speed * budget;
+        if (step >= d) {
+          pos.copy(target);
+          budget -= d / task.speed;
+          task.points.shift();
+          if (!task.points.length) a.queue.shift();
+        } else {
+          pos.lerp(target, step / d);
+          a.body.lookAt(target.x, 0, target.z);
+          budget = 0;
+        }
+      }
+    }
+
+    // Gång-, arbets- och vilo-animation
+    a.walkPhase += dt * (walking ? 14 : 0);
+    let legIndex = 0;
+    let armIndex = 0;
+    const working = a.status === 'working' && !walking;
+    const blink = Math.sin(t * 0.9 + a.angle * 3) > 0.985 ? 0.15 : 1;
+    for (const child of a.body.children) {
+      if (child.name === 'leg') {
+        child.position.z = walking ? Math.sin(a.walkPhase + legIndex * Math.PI) * 0.22 : 0;
+        legIndex++;
+      } else if (child.name === 'arm') {
+        child.rotation.x = walking
+          ? -Math.sin(a.walkPhase + armIndex * Math.PI) * 0.6
+          : working
+            ? -0.9 + Math.sin(t * 9 + armIndex * Math.PI) * 0.35
+            : Math.sin(t * 1.4 + armIndex) * 0.05;
+        armIndex++;
+      } else if (child.name === 'eye') {
+        child.scale.y = blink;
+      } else if (child.name === 'tip' || child.name === 'chest') {
+        const m = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        m.emissiveIntensity = working ? 1 + Math.abs(Math.sin(t * 8)) * 2 : 1.2;
+      }
+    }
+    const bob = walking
+      ? Math.abs(Math.sin(a.walkPhase)) * 0.15
+      : a.status === 'working'
+        ? Math.abs(Math.sin(t * 7)) * 0.18
+        : Math.sin(t * 1.6 + a.angle) * 0.04;
+    a.body.position.y = bob;
+    if (!walking && a.status === 'working' && !a.queue.length) a.body.rotation.z = Math.sin(t * 5) * 0.05;
+    else a.body.rotation.z = 0;
+  }
+
+  private pick(e: MouseEvent) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(p, this.camera);
+    const hit = this.raycaster.intersectObjects([...this.agents.values()].map((a) => a.body), true)[0];
+    const id = hit?.object.userData.agent as AgentId | undefined;
+    if (id) this.onSelect(id);
+  }
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.container;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.labels.setSize(w, h);
+  }
+}
+
+function pathLength(pts: THREE.Vector3[]) {
+  let d = 0;
+  for (let i = 1; i < pts.length; i++) d += pts[i - 1].distanceTo(pts[i]);
+  return d;
+}

@@ -1,0 +1,47 @@
+export type AgentId = 'research' | 'script' | 'video' | 'qc' | 'ceo' | 'publisher';
+export type AgentStatus = 'idle' | 'working' | 'waiting';
+
+export interface Scene {
+  narration: string;
+  visual: string;
+  onScreenText?: string;
+}
+
+export interface Check {
+  ok: boolean;
+  note: string;
+}
+
+export interface Job {
+  id: string;
+  series: string;
+  audience: 'barn' | 'vuxna';
+  language: 'sv' | 'en';
+  format: 'short' | 'long';
+  topic: string;
+  status: string;
+  revisions: number;
+  createdAt: number;
+  updatedAt: number;
+  research: { topic: string; angle: string; facts: { claim: string; source: string }[]; keywords: string[]; risks: string[] } | null;
+  script: { title: string; hook: string; scenes: Scene[]; outro: string; description: string; tags: string[] } | null;
+  video: { aspect: string; durationSec: number; voice: string; scenes: (Scene & { duration: number; asset: { source: string } })[] } | null;
+  qc: { passed: boolean; score: number; issues: string[]; checks: Record<string, Check> } | null;
+  publish: { uploaded: boolean; mode: string; privacyStatus: string } | null;
+  ceoFeedback: string | null;
+  error: string | null;
+}
+
+export interface State {
+  mode: 'mock' | 'claude' | 'demo';
+  model: string | null;
+  agentStatus: Record<AgentId, AgentStatus>;
+  jobs: Job[];
+}
+
+export type ServerEvent =
+  | { type: 'hello'; state: State }
+  | { type: 'job'; job: Job }
+  | { type: 'agent_status'; agent: AgentId; status: AgentStatus; jobId: string | null }
+  | { type: 'say'; agent: AgentId; text: string; jobId: string }
+  | { type: 'handoff'; from: AgentId; to: AgentId; jobId: string; label: string };
