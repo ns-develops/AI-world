@@ -187,9 +187,13 @@ const server = http.createServer(async (req, res) => {
 
 const loaded = await loadJobs();
 
-server.listen(config.port, () => {
+// Utan åtkomstkoder (lokal utveckling) lyssnar servern bara på den egna datorn, så att ingen
+// på samma wifi kan använda dina API-nycklar. Låst server (t.ex. Railway) lyssnar på alla nätverk.
+const HOST = process.env.HOST || (locked ? '0.0.0.0' : '127.0.0.1');
+
+server.listen(config.port, HOST, () => {
   const mode = `${config.useVoice ? 'röst: ElevenLabs, ' : ''}${config.useRunway ? 'Runway: på, ' : ''}${config.useClaude ? `Claude API (${config.model})` : 'mock-läge'}${locked ? ', låst med åtkomstkoder' : ', OLÅST (bara för lokal utveckling)'}`;
-  console.log(`🌍 AI-World-servern körs på http://localhost:${config.port} – ${mode}`);
+  console.log(`🌍 AI-World-servern körs på http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${config.port} – ${mode}`);
   console.log(`   Projektmapp: ${ROOT}`);
   console.log(`   Avsnitt sparas i: ${config.outputDir} (${loaded} inlästa)`);
 });

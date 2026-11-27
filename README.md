@@ -1,6 +1,6 @@
-# 🌍 AI-World – Faceless Studio
+# 🌍 AI-World
 
-En liten virtuell värld i three.js där sex agenter producerar faceless YouTube-serier för barn och vuxna.
+En liten virtuell värld i three.js där sex agenter producerar AI-genererade YouTube-serier för barn och vuxna.
 Du ser dem gå mellan sina stationer, prata och lämna över jobb till varandra.
 
 ```
@@ -13,12 +13,12 @@ Research ──► Script ──► Video ──► Quality Control ──► CE
 
 | Agent | Gör | Fas 1 (nu) | Fas 2 |
 |---|---|---|---|
-| 🔎 Research | Hittar ämne och fakta med källor | Claude API (valfri webbsökning) / mock | – |
-| ✍️ Script | Skriver manus + bildbeskrivningar | Claude API / mock | – |
-| 🎬 Video | Klipp, ljud och undertexter | Storyboard, timing, `subtitles.srt`, voiceover-manus | ElevenLabs-röst, Pexels-klipp, FFmpeg-rendering |
-| 🧪 Quality Control | Fakta, ljud, bild, upphovsrätt | Lokala kontroller + Claude faktagranskning | Ljudnivå/bildkvalitet på riktig fil |
-| 👑 CEO – du | Godkänner eller begär ändringar | Förhandsvisning med webbläsarens röst | Riktig video i spelaren |
-| 📡 Publisher | Publicerar efter godkännande | Skapar `youtube-metadata.json` (privat, Made for Kids för barn) | YouTube Data API-uppladdning |
+| Research | Hittar ämne och fakta med källor | Claude API (valfri webbsökning) / mock | – |
+| Script | Skriver manus + bildbeskrivningar | Claude API / mock | – |
+| Video | Klipp, ljud och undertexter | Storyboard, timing, `subtitles.srt`, voiceover-manus | ElevenLabs-röst, Pexels-klipp, FFmpeg-rendering |
+| Quality Control | Fakta, ljud, bild, upphovsrätt | Lokala kontroller + Claude faktagranskning | Ljudnivå/bildkvalitet på riktig fil |
+| CEO – du | Godkänner eller begär ändringar | Förhandsvisning med webbläsarens röst | Riktig video i spelaren |
+| Publisher | Publicerar efter godkännande | Skapar `youtube-metadata.json` (privat, Made for Kids för barn) | YouTube Data API-uppladdning |
 
 ## Kom igång
 
