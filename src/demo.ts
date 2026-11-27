@@ -11,7 +11,7 @@ interface DemoJob extends Job {
 }
 
 const HANDOFF_MS = 2600;
-const MAX_QC_ROUNDS = 2;
+const MAX_QC_ROUNDS = 0; // QC skickar aldrig tillbaka automatiskt – anmärkningarna visas för CEO
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 const pick = <T>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
@@ -351,15 +351,12 @@ export class DemoEngine {
       const hits = KIDS_BLOCKLIST.filter((w) => text.includes(w));
       if (hits.length) issues.push(`Olämpligt för barn: ${hits.join(', ')}.`);
     }
-    let fakta = { ok: true, note: 'Demoläge: fakta inte verifierade mot riktiga källor' };
-    if (job.revisions === 0 && Math.random() < 0.4) {
-      fakta = { ok: false, note: 'Hooken lovar mer än videon levererar' };
-      issues.push('Hooken lovar mer än videon levererar – gör den mer exakt.');
-    }
+    const fakta = { ok: true, note: 'Demoläge: fakta inte verifierade mot riktiga källor' };
+    const suggestions = Math.random() < 0.6 ? ['Hooken kan göras mer exakt.'] : [];
     const checks = { fakta, ljud: audio, bild: visual, upphovsratt: copyright };
     const passed = issues.length === 0;
-    this.say('qc', passed ? 'Allt ser bra ut! ✔' : `Hittade ${issues.length} problem – skickar tillbaka.`, job.id);
-    return { passed, score: Math.round((Object.values(checks).filter((c) => c.ok).length / 4) * 100), checks, issues };
+    this.say('qc', issues.length ? `⚠ ${issues.length} allvarligt: ${issues[0]}` : suggestions.length ? `1 förslag till CEO: ${suggestions[0]}` : 'Allt ser bra ut! ✔', job.id);
+    return { passed, score: Math.round((Object.values(checks).filter((c) => c.ok).length / 4) * 100), checks, issues, suggestions };
   }
 
   private async publisher(job: DemoJob) {

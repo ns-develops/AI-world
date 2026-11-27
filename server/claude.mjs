@@ -17,10 +17,15 @@ async function callClaude(body) {
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({ model: config.model, ...body }),
-    // Ett anrop får ta max 4 minuter, sedan ges ett tydligt fel i stället för att vänta för evigt
-    signal: AbortSignal.timeout(240000),
+    // Ett anrop får ta max 2 minuter; hänger det görs ett nytt försök (se askClaudeJson)
+    signal: AbortSignal.timeout(120000),
   }).catch((err) => {
-    if (err.name === 'TimeoutError') throw new Error('Claude svarade inte inom 4 minuter – försök igen');
+    if (err.name === 'TimeoutError') {
+      console.log(`[claude] inget svar efter ${Math.round((Date.now() - t0) / 1000)} s`);
+      const e = new Error('Claude svarade inte inom 2 minuter – försök igen');
+      e.code = 'timeout';
+      throw e;
+    }
     throw err;
   });
   if (!res.ok) {
@@ -66,8 +71,13 @@ export async function askClaudeJson(opts) {
     return await askClaudeJsonOnce(opts);
   } catch (err) {
     // Klipptes svaret av? Försök en gång till med dubbelt så mycket utrymme (man betalar bara för det som skrivs)
-    if (err.code !== 'max_tokens') throw err;
-    return askClaudeJsonOnce({ ...opts, maxTokens: Math.min((opts.maxTokens || 3000) * 2, 64000) });
+    if (err.code === 'max_tokens') return askClaudeJsonOnce({ ...opts, maxTokens: Math.min((opts.maxTokens || 3000) * 2, 64000) });
+    // Hängde anropet, eller var Claude tillfälligt överbelastad? Ett nytt försök brukar gå snabbt
+    if (err.code === 'timeout' || /Claude API (429|500|502|503|529)/.test(err.message)) {
+      console.log('[claude] nytt försök');
+      return askClaudeJsonOnce(opts);
+    }
+    throw err;
   }
 }
 

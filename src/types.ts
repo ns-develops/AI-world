@@ -39,7 +39,7 @@ export interface Job {
     runwayNote?: string;
     scenes: (Scene & { start?: number; duration: number; asset: { source: string } })[];
   } | null;
-  qc: { passed: boolean; score: number; issues: string[]; checks: Record<string, Check> } | null;
+  qc: { passed: boolean; score: number; issues: string[]; suggestions?: string[]; checks: Record<string, Check> } | null;
   publish: { uploaded: boolean; mode: string; privacyStatus: string } | null;
   ceoFeedback: string | null;
   error: string | null;

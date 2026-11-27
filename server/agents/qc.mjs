@@ -53,7 +53,8 @@ export async function run(job, ctx) {
   ctx.say('Kontrollerar ljud, bild och upphovsrätt…');
   const local = localChecks(job);
   let facts;
-  const issues = [...local.issues];
+  const issues = [...local.issues]; // allvarliga problem
+  const suggestions = []; // förbättringsförslag – visas för CEO, stoppar inget
 
   if (config.useClaude) {
     ctx.say('Faktagranskar manuset mot researchen…');
@@ -72,25 +73,26 @@ export async function run(job, ctx) {
         'Granska: 1) påståenden i manuset som inte stöds av researchen eller är fel,',
         '2) olämpligt innehåll för målgruppen, 3) upphovsrätts- eller varumärkesrisker i bildbeskrivningar,',
         '4) YouTube-policyrisker.',
-        'Fält i svaret: {"factsOk": boolean, "factsNote": string, "issues": string[]}',
-        'Lista bara riktiga problem i issues – tom lista om allt är bra.',
+        'Fält i svaret: {"factsOk": boolean, "factsNote": string, "serious": string[], "suggestions": string[]}',
+        'serious = bara ALLVARLIGA problem: tydligt felaktiga fakta, innehåll som är olämpligt eller skrämmande för målgruppen,',
+        'upphovsrätts-/varumärkesrisk, eller brott mot YouTubes regler. Tom lista om inget allvarligt finns.',
+        'suggestions = mindre förbättringar: överdrifter, ordval, förenklingar, pedagogiska nyanser. Max 5, korta.',
       ].join('\n'),
     });
-    facts = { ok: review.factsOk, note: review.factsNote };
-    issues.push(...(review.issues || []));
+    facts = { ok: review.factsOk !== false, note: review.factsNote || '' };
+    issues.push(...(review.serious || review.issues || []));
+    suggestions.push(...(review.suggestions || []).slice(0, 5));
   } else {
     await sleep(1800);
     facts = { ok: true, note: 'Mock-läge: fakta inte verifierade mot riktiga källor' };
-    // Simulera att QC ibland hittar något, så du ser loopen tillbaka till Script Agent.
-    if (job.revisions === 0 && Math.random() < 0.4) {
-      facts = { ok: false, note: 'Hooken lovar mer än videon levererar' };
-      issues.push('Hooken lovar mer än videon levererar – gör den mer exakt.');
-    }
+    if (Math.random() < 0.5) suggestions.push('Hooken kan göras mer exakt (mock-förslag).');
   }
 
   const checks = { fakta: facts, ljud: local.audio, bild: local.visual, upphovsratt: local.copyright };
   const okCount = Object.values(checks).filter((c) => c.ok).length;
   const passed = issues.length === 0;
-  ctx.say(passed ? 'Allt ser bra ut! ✔' : `Hittade ${issues.length} problem – skickar tillbaka.`);
-  return { passed, score: Math.round((okCount / 4) * 100), checks, issues };
+  if (issues.length) ctx.say(`⚠ ${issues.length} allvarligt: ${issues[0]}${issues.length > 1 ? ' (+ fler i CEO-vyn)' : ''}`);
+  if (suggestions.length) ctx.say(`${suggestions.length} förslag till CEO, t.ex.: ${suggestions[0]}`);
+  if (!issues.length && !suggestions.length) ctx.say('Allt ser bra ut! ✔');
+  return { passed, score: Math.round((okCount / 4) * 100), checks, issues, suggestions };
 }

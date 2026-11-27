@@ -113,6 +113,9 @@ input:focus, select:focus, textarea:focus { border-color: #b07cff; }
 .check.ok { background: #e6f7ee; }
 .check.bad { background: #ffe9e5; }
 .issues { color: #c0392b; font-size: 13px; }
+.suggestions { color: var(--muted); font-size: 13px; }
+.qc-label { margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
+.qc-label.serious { color: #c0392b; font-weight: 600; }
 .scenes { padding-left: 20px; display: grid; gap: 8px; }
 .scenes p { margin: 0; }
 .scenes small { color: var(--muted); }

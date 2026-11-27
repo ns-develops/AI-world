@@ -331,7 +331,8 @@ export class UI {
           <div class="checks">${Object.entries(qc.checks)
             .map(([k, c]) => `<div class="check ${c.ok ? 'ok' : 'bad'}"><b>${{ fakta: 'Fakta', ljud: 'Ljud', bild: 'Bild', upphovsratt: 'Upphovsrätt' }[k] || k}</b><span>${esc(c.note)}</span></div>`)
             .join('')}</div>
-          ${qc.issues.length ? `<ul class="issues">${qc.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}` : ''}
+          ${qc.issues.length ? `<p class="qc-label serious">Allvarligt</p><ul class="issues">${qc.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+          ${qc.suggestions?.length ? `<p class="qc-label">Förslag från QC – skriv t.ex. "Fixa QC:s förslag" under Begär ändringar</p><ul class="suggestions">${qc.suggestions.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}` : ''}
         ${s ? `
           <h3>Manus</h3>
           <ol class="scenes">${s.scenes.map((sc) => `<li><p>${esc(sc.narration)}</p><small>🎨 ${esc(sc.visual)}</small></li>`).join('')}</ol>

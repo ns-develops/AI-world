@@ -13,7 +13,8 @@ import * as runwayAgent from './agents/runway.mjs';
 import * as qc from './agents/qc.mjs';
 import * as publisher from './agents/publisher.mjs';
 
-const MAX_QC_ROUNDS = 2;
+// report (standard): QC granskar en gång och allt går vidare till CEO. full: ett automatiskt omvarv vid allvarliga problem.
+const MAX_QC_ROUNDS = process.env.QC_MODE === 'full' ? 1 : 0;
 const jobs = new Map();
 const agentStatus = { research: 'idle', script: 'idle', video: 'idle', qc: 'idle', ceo: 'idle', publisher: 'idle' };
 
@@ -24,7 +25,7 @@ const enqueue = (fn) => {
 };
 
 function publicJob(job) {
-  const { previousTitles, dir, log, ...rest } = job;
+  const { previousTitles, dir, log, qcForRewrite, ...rest } = job;
   return rest;
 }
 
@@ -269,6 +270,7 @@ export function requestChanges(id, feedback) {
   const text = String(feedback || '').trim().slice(0, 1000);
   if (!text) throw new Error('Skriv vad som ska ändras');
   job.ceoFeedback = text;
+  job.qcForRewrite = job.qc; // Script Agent får se QC:s anmärkningar när du begär ändringar
   job.qc = null;
   job.revisions = 0;
   update(job, { status: 'queued' });

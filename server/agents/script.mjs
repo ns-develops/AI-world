@@ -3,8 +3,10 @@ import { config } from '../config.mjs';
 import { audienceGuide, formatGuide, LANG, normalizeFormat, sleep, styleGuide } from './shared.mjs';
 
 export async function run(job, ctx) {
+  const prevQc = job.qc || (job.ceoFeedback ? job.qcForRewrite : null);
   const feedback = [
-    ...(job.qc && !job.qc.passed ? job.qc.issues.map((i) => `QC: ${i}`) : []),
+    ...(prevQc?.issues || []).map((i) => `QC (allvarligt): ${i}`),
+    ...(job.ceoFeedback ? (prevQc?.suggestions || []).map((i) => `QC-förslag (följ om CEO ber om det): ${i}`) : []),
     ...(job.ceoFeedback ? [`CEO: ${job.ceoFeedback}`] : []),
   ];
 
