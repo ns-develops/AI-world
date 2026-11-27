@@ -126,11 +126,18 @@ async function step(job, agent, module) {
       logEntry(job, { ts: Date.now(), agent, text });
     },
   };
+  // Livstecken i chatten när en agent jobbar länge (t.ex. när Claude skriver ett långt manus)
+  const started = Date.now();
+  const heartbeat = setInterval(() => {
+    const sec = Math.round((Date.now() - started) / 1000);
+    ctx.say(`Jobbar fortfarande… (${sec} s)`);
+  }, 30000);
   try {
     const result = await module.run(job, ctx);
     await writeFile(path.join(job.dir, `${agent}.json`), JSON.stringify(result, null, 2));
     return result;
   } finally {
+    clearInterval(heartbeat);
     setStatus(agent, 'idle', job.id);
   }
 }

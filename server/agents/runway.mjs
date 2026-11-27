@@ -54,6 +54,23 @@ async function runTask(pathname, body) {
   }
 }
 
+/** Försöker igen vid tillfälliga fel hos Runway (t.ex. "internal exception" eller överbelastning). */
+async function withRetry(fn, tries = 2) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err.message);
+      const permanent = /Runway 4(00|01|02|03)|moderation|SAFETY|content/i.test(msg);
+      if (permanent) throw err; // fel nyckel, inga krediter eller innehållsspärr – lönar sig inte att försöka igen
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
+  throw lastErr;
+}
+
 async function download(url, file) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Kunde inte hämta klipp från Runway (${res.status})`);
@@ -125,24 +142,41 @@ export async function clips(job, ctx) {
   const done = [];
   let next = 0;
   let finished = 0;
+  const broken = new Set(); // modeller som har strulat i det här avsnittet hoppas över för resten av klippen
 
   async function worker() {
     while (next < orders.length) {
       const c = orders[next++];
-      const imagePrompt = reference ? `@robot ${c.prompt}` : c.prompt;
-      const imageUrl = await runTask('/text_to_image', {
-        model: reference ? 'gen4_image_turbo' : 'gen4_image',
-        promptText: imagePrompt.slice(0, 1000),
-        ratio: videoRatio,
-        ...(reference ? { referenceImages: [reference] } : {}),
-      });
-      const videoUrl = await runTask('/image_to_video', {
+      // Startbild: först med seriens robot som referens, sedan enklare varianter om Runway strular
+      const attempts = [
+        ...(reference
+          ? [
+              { model: 'gen4_image_turbo', promptText: `@robot ${c.prompt}`, referenceImages: [reference] },
+              { model: 'gen4_image', promptText: `@robot ${c.prompt}`, referenceImages: [reference] },
+            ]
+          : []),
+        { model: 'gen4_image', promptText: c.prompt },
+      ];
+      let imageUrl;
+      let lastErr;
+      for (const a of attempts.filter((x, i) => !broken.has(x.model) || i === attempts.length - 1)) {
+        try {
+          imageUrl = await withRetry(() => runTask('/text_to_image', { ...a, promptText: a.promptText.slice(0, 1000), ratio: videoRatio }));
+          break;
+        } catch (err) {
+          lastErr = err;
+          broken.add(a.model);
+          ctx.say(`Runway strulade med en startbild (${c.id}) – provar ett annat sätt…`);
+        }
+      }
+      if (!imageUrl) throw lastErr;
+      const videoUrl = await withRetry(() => runTask('/image_to_video', {
         model: 'gen4_turbo',
         promptImage: imageUrl,
         promptText: `${c.prompt} Smooth gentle camera motion, the robot moves naturally.`.slice(0, 1000),
         ratio: videoRatio,
         duration: c.runwaySec,
-      });
+      }));
       const file = `${c.id}.mp4`;
       await download(videoUrl, path.join(clipDir, file));
       done.push({ id: c.id, scene: c.scene, start: c.start, duration: c.duration, file });

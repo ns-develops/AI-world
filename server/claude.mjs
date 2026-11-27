@@ -15,6 +15,11 @@ async function callClaude(body) {
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({ model: config.model, ...body }),
+    // Ett anrop får ta max 4 minuter, sedan ges ett tydligt fel i stället för att vänta för evigt
+    signal: AbortSignal.timeout(240000),
+  }).catch((err) => {
+    if (err.name === 'TimeoutError') throw new Error('Claude svarade inte inom 4 minuter – försök igen');
+    throw err;
   });
   if (!res.ok) {
     const text = await res.text();
