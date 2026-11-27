@@ -58,7 +58,7 @@ export async function run(job, ctx) {
   if (config.useClaude) {
     ctx.say('Faktagranskar manuset mot researchen…');
     const review = await askClaudeJson({
-      maxTokens: 2000,
+      maxTokens: 6000,
       system:
         'Du är Quality Control Agent i en YouTube-studio. Var noggrann och ärlig. Svara med de fält som efterfrågas.',
       prompt: [

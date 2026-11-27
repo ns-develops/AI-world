@@ -11,7 +11,7 @@ export async function run(job, ctx) {
   if (config.useClaude) {
     ctx.say(feedback.length ? `Skriver om manuset (${feedback.length} ändringar)…` : 'Skriver manus…');
     const result = await askClaudeJson({
-      maxTokens: { short: 4000, '5min': 12000, '10min': 24000 }[normalizeFormat(job.format)],
+      maxTokens: { short: 10000, '5min': 24000, '10min': 40000 }[normalizeFormat(job.format)],
       system:
         'Du är Script Agent i en faceless YouTube-studio. Du skriver manus för berättarröst + bildbeskrivningar. ' +
         'Bildbeskrivningar ska gå att skapa med AI-illustration eller licensfri stock-video – aldrig kända figurer, ' +

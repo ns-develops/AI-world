@@ -20,7 +20,7 @@ export async function run(job, ctx) {
     ctx.say(job.topic ? `Gräver i "${job.topic}"…` : 'Letar efter ett ämne som passar serien…');
     const result = await askClaudeJson({
       webSearch: config.webSearch,
-      maxTokens: 3000,
+      maxTokens: 8000,
       system:
         'Du är Research Agent i en faceless YouTube-studio. Du hittar ämnen och samlar verifierbara fakta med källor. ' +
         'Svara med de fält som efterfrågas.',

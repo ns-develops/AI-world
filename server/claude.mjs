@@ -51,7 +51,17 @@ export function parseJson(text) {
  * Ber Claude om strukturerad data. Svaret kommer via ett verktygsanrop (tool use), så Claude
  * behöver aldrig skriva JSON som text – då kan citattecken eller långa texter inte förstöra formatet.
  */
-export async function askClaudeJson({ system, prompt, maxTokens = 3000, webSearch = false }) {
+export async function askClaudeJson(opts) {
+  try {
+    return await askClaudeJsonOnce(opts);
+  } catch (err) {
+    // Klipptes svaret av? Försök en gång till med dubbelt så mycket utrymme (man betalar bara för det som skrivs)
+    if (err.code !== 'max_tokens') throw err;
+    return askClaudeJsonOnce({ ...opts, maxTokens: Math.min((opts.maxTokens || 3000) * 2, 64000) });
+  }
+}
+
+async function askClaudeJsonOnce({ system, prompt, maxTokens = 3000, webSearch = false }) {
   const tools = [RESULT_TOOL, ...(webSearch ? [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }] : [])];
   const data = await callClaude({
     max_tokens: maxTokens,
@@ -63,7 +73,9 @@ export async function askClaudeJson({ system, prompt, maxTokens = 3000, webSearc
   });
 
   if (data.stop_reason === 'max_tokens') {
-    throw new Error('Claudes svar blev för långt och klipptes av – försök igen');
+    const err = new Error('Claudes svar blev för långt och klipptes av – försök igen');
+    err.code = 'max_tokens';
+    throw err;
   }
   const call = data.content.find((b) => b.type === 'tool_use' && b.name === RESULT_TOOL.name);
   if (call?.input && typeof call.input === 'object') return call.input;
