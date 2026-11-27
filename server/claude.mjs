@@ -55,11 +55,11 @@ export async function askClaudeJson({ system, prompt, maxTokens = 3000, webSearc
   const tools = [RESULT_TOOL, ...(webSearch ? [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }] : [])];
   const data = await callClaude({
     max_tokens: maxTokens,
-    system: `${system} Lämna alltid ditt slutliga svar genom att anropa verktyget submit_result.`,
+    system: `${system} Lämna alltid ditt slutliga svar genom att anropa verktyget submit_result exakt en gång, med alla efterfrågade fält. Skriv ingen annan text.`,
     messages: [{ role: 'user', content: prompt }],
     tools,
-    // Utan webbsökning tvingas svaret direkt till verktyget; med webbsökning får Claude söka först
-    tool_choice: webSearch ? { type: 'auto' } : { type: 'tool', name: RESULT_TOOL.name },
+    // Alla modeller tillåter inte att verktyget tvingas fram, så Claude väljer själv (instruktionen styr)
+    tool_choice: { type: 'auto' },
   });
 
   if (data.stop_reason === 'max_tokens') {
@@ -78,7 +78,7 @@ export async function askClaudeJson({ system, prompt, maxTokens = 3000, webSearc
       system: 'Omvandla innehållet till ett strukturerat objekt och lämna det via verktyget submit_result. Ändra inte innehållet.',
       messages: [{ role: 'user', content: text.slice(0, 20000) }],
       tools: [RESULT_TOOL],
-      tool_choice: { type: 'tool', name: RESULT_TOOL.name },
+      tool_choice: { type: 'auto' },
     });
     const retry = fixed.content.find((b) => b.type === 'tool_use' && b.name === RESULT_TOOL.name);
     if (retry?.input) return retry.input;
