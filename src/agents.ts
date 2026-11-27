@@ -11,6 +11,8 @@ export const AGENTS: Record<AgentId, { name: string; role: string; icon: string;
   publisher: { name: 'YouTube Publisher', role: 'Publicerar efter godkännande', icon: '📡', color: 0xff4d5e, css: '#ff4d5e' },
 };
 
+export const FORMAT_LABEL: Record<string, string> = { short: 'Shorts', '5min': '5 min', '10min': '10 min', long: '5 min' };
+
 export const STATUS_LABEL: Record<string, string> = {
   queued: 'I kö',
   research: 'Research',

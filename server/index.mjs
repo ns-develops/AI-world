@@ -78,6 +78,7 @@ const JOB_FILES = {
   'subtitles.srt': 'text/plain; charset=utf-8',
   'voiceover.txt': 'text/plain; charset=utf-8',
   'storyboard.json': 'application/json; charset=utf-8',
+  'clips.json': 'application/json; charset=utf-8',
   'youtube-metadata.json': 'application/json; charset=utf-8',
 };
 const STATIC_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };

@@ -1,6 +1,6 @@
 import { askClaudeJson } from '../claude.mjs';
 import { config } from '../config.mjs';
-import { audienceGuide, formatGuide, LANG, sleep } from './shared.mjs';
+import { audienceGuide, formatGuide, LANG, normalizeFormat, sleep, styleGuide } from './shared.mjs';
 
 export async function run(job, ctx) {
   const feedback = [
@@ -11,7 +11,7 @@ export async function run(job, ctx) {
   if (config.useClaude) {
     ctx.say(feedback.length ? `Skriver om manuset (${feedback.length} ändringar)…` : 'Skriver manus…');
     const result = await askClaudeJson({
-      maxTokens: 4000,
+      maxTokens: { short: 4000, '5min': 12000, '10min': 24000 }[normalizeFormat(job.format)],
       system:
         'Du är Script Agent i en faceless YouTube-studio. Du skriver manus för berättarröst + bildbeskrivningar. ' +
         'Bildbeskrivningar ska gå att skapa med AI-illustration eller licensfri stock-video – aldrig kända figurer, ' +
@@ -20,6 +20,7 @@ export async function run(job, ctx) {
         `Serie: "${job.series}". Avsnittets ämne: ${job.research.topic}. Vinkel: ${job.research.angle}.`,
         audienceGuide(job.audience),
         formatGuide(job.format),
+        `Bildstil för alla scener: ${styleGuide(job.audience)}`,
         `Skriv allt på ${LANG[job.language]}.`,
         'Fakta du får använda (hitta inte på nya):',
         ...job.research.facts.map((f) => `- ${f.claim} [${f.source}]`),

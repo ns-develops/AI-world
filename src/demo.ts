@@ -68,7 +68,7 @@ export class DemoEngine {
       series,
       audience: input.audience === 'barn' ? 'barn' : 'vuxna',
       language: input.language === 'en' ? 'en' : 'sv',
-      format: input.format === 'long' ? 'long' : 'short',
+      format: input.format === '10min' ? '10min' : input.format === '5min' || input.format === 'long' ? '5min' : 'short',
       topic: input.topic.trim().slice(0, 200),
       status: 'queued',
       revisions: 0,
@@ -263,7 +263,7 @@ export class DemoEngine {
   private async video(job: DemoJob) {
     const kids = job.audience === 'barn';
     const wps = kids ? 2.1 : 2.6;
-    const aspect = job.format === 'long' ? '16:9' : '9:16';
+    const aspect = job.format === 'short' ? '9:16' : '16:9';
     this.say('video', 'Räknar ut timing för varje scen…', job.id);
     let t = 0;
     const scenes = job.script!.scenes.map((s, i) => {
@@ -295,6 +295,21 @@ export class DemoEngine {
     job.files['subtitles.srt'] = srt;
     job.files['voiceover.txt'] = scenes.map((s) => `[Scen ${s.index}] ${s.narration}`).join('\n\n');
     job.files['storyboard.json'] = JSON.stringify({ title: job.script!.title, aspect, durationSec: t, scenes }, null, 2);
+    const style = kids
+      ? 'Mjuk, färgglad 3D-tecknad stil, pastellfärger, seriens lilla robot som huvudfigur.'
+      : 'Filmisk, stiliserad 3D-animation, dov färgskala, seriens robot som återkommande figur.';
+    const clips = scenes.flatMap((s) => {
+      const parts = Math.max(1, Math.ceil(s.duration / 10));
+      return Array.from({ length: parts }, (_, k) => ({
+        id: `s${s.index}-c${k + 1}`,
+        scene: s.index,
+        duration: Number((s.duration / parts).toFixed(2)),
+        aspect,
+        provider: 'animation',
+        prompt: `${s.visual}. ${style}`,
+      }));
+    });
+    job.files['clips.json'] = JSON.stringify({ provider: 'animation', aspect, style, clips }, null, 2);
 
     this.say('video', `Storyboard klar: ${scenes.length} scener, ${t.toFixed(0)} s, ${aspect}.`, job.id);
     return { aspect, durationSec: Math.round(t), voice: kids ? 'varm och lugn' : 'tydlig och engagerande', scenes };
@@ -307,7 +322,7 @@ export class DemoEngine {
     const v = job.video!;
     const text = s.scenes.map((x) => `${x.narration} ${x.visual}`).join(' ').toLowerCase();
     const issues: string[] = [];
-    const max = job.format === 'long' ? 330 : 60;
+    const max = { short: 60, '5min': 330, '10min': 630 }[job.format];
     const audio = { ok: v.durationSec <= max, note: `${v.durationSec} s berättarröst, röst: ${v.voice}` };
     if (!audio.ok) issues.push(`Videon är ${v.durationSec} s – max ${max} s för formatet.`);
     const visual = { ok: true, note: `${v.scenes.length} scener, ${v.aspect}` };

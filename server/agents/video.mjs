@@ -1,8 +1,11 @@
-// Fas 1: bygger storyboard, timing, undertexter (SRT) och voiceover-manus.
-// Fas 2: ElevenLabs-röst + Pexels-klipp + FFmpeg-rendering (se README).
+// Fas 1: bygger storyboard, timing, undertexter (SRT), voiceover-manus och en klipplista.
+// Klipplistan delar varje scen i klipp på max 10 s – redo för egna animationer i kod
+// eller för AI-videoklipp (t.ex. Runway) i fas 2. Fas 2: ElevenLabs-röst + FFmpeg-rendering.
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { sleep, wordCount } from './shared.mjs';
+import { FORMATS, normalizeFormat, sleep, styleGuide, VIDEO_PROVIDER, wordCount } from './shared.mjs';
+
+const MAX_CLIP_SEC = 10; // AI-videotjänster gör oftast klipp på 5–10 sekunder
 
 function srtTime(sec) {
   const ms = Math.round(sec * 1000);
@@ -22,7 +25,8 @@ function chunk(text, size = 8) {
 
 export async function run(job, ctx) {
   const wordsPerSec = job.audience === 'barn' ? 2.1 : 2.6;
-  const aspect = job.format === 'long' ? '16:9' : '9:16';
+  const aspect = FORMATS[normalizeFormat(job.format)].aspect;
+  const style = styleGuide(job.audience);
   let t = 0;
 
   ctx.say('Räknar ut timing för varje scen…');
@@ -37,9 +41,9 @@ export async function run(job, ctx) {
       visual: scene.visual,
       onScreenText: scene.onScreenText || '',
       asset: {
-        type: job.audience === 'barn' ? 'ai-illustration' : 'stock-video',
-        source: job.audience === 'barn' ? 'Egen AI-illustration' : 'Pexels (licensfri) – hämtas i fas 2',
-        license: job.audience === 'barn' ? 'egen' : 'pexels-license',
+        type: VIDEO_PROVIDER === 'ai' ? 'ai-video' : 'code-animation',
+        source: VIDEO_PROVIDER === 'ai' ? 'AI-genererat klipp (fas 2)' : 'Egen animation i kod',
+        license: 'egen',
       },
     };
     t += duration;
@@ -62,6 +66,21 @@ export async function run(job, ctx) {
     })
     .join('\n');
 
+  // Klipplista: varje scen delas i klipp på max 10 s med en färdig bildprompt
+  const clips = scenes.flatMap((s) => {
+    const parts = Math.max(1, Math.ceil(s.duration / MAX_CLIP_SEC));
+    return Array.from({ length: parts }, (_, k) => ({
+      id: `s${s.index}-c${k + 1}`,
+      scene: s.index,
+      start: Number((s.start + (k * s.duration) / parts).toFixed(2)),
+      duration: Number((s.duration / parts).toFixed(2)),
+      aspect,
+      provider: VIDEO_PROVIDER,
+      prompt: `${s.visual}. ${style}${parts > 1 ? ` Del ${k + 1} av ${parts}, fortsätt rörelsen från förra klippet.` : ''}`,
+    }));
+  });
+  await writeFile(path.join(ctx.jobDir, 'clips.json'), JSON.stringify({ provider: VIDEO_PROVIDER, aspect, style, clips }, null, 2));
+
   const voiceover = scenes.map((s) => `[Scen ${s.index}] ${s.narration}`).join('\n\n');
   const storyboard = { title: job.script.title, aspect, durationSec: t, scenes };
 
@@ -77,6 +96,8 @@ export async function run(job, ctx) {
     voice: job.audience === 'barn' ? 'varm och lugn' : 'tydlig och engagerande',
     scenes,
     subtitleCount: n,
-    files: ['storyboard.json', 'subtitles.srt', 'voiceover.txt'],
+    clipCount: clips.length,
+    provider: VIDEO_PROVIDER,
+    files: ['storyboard.json', 'clips.json', 'subtitles.srt', 'voiceover.txt'],
   };
 }

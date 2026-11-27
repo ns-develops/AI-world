@@ -1,4 +1,4 @@
-import { AGENTS, STATUS_LABEL } from './agents';
+import { AGENTS, FORMAT_LABEL, STATUS_LABEL } from './agents';
 import { access, api } from './api';
 import { drawPoster, playScenes } from './scenes';
 import type { AgentId, Job, State } from './types';
@@ -50,7 +50,7 @@ export class UI {
                 <select name="audience"><option value="barn">Barn</option><option value="vuxna">Vuxna</option></select>
               </label>
               <label>Format
-                <select name="format"><option value="short">Shorts 9:16</option><option value="long">Lång 16:9</option></select>
+                <select name="format"><option value="short">Shorts 9:16 (max 60 s)</option><option value="5min">5 min 16:9</option><option value="10min">10 min 16:9</option></select>
               </label>
               <label>Språk
                 <select name="language"><option value="sv">Svenska</option><option value="en">English</option></select>
@@ -231,7 +231,7 @@ export class UI {
       .map(
         (j) => `<li data-job="${j.id}" class="job s-${j.status}">
           <div><b>${esc(j.script?.title || j.research?.topic || j.topic || 'Letar ämne…')}</b>
-          <small>${esc(j.series)} · ${j.audience === 'barn' ? '🧸 Barn' : '🧑 Vuxna'} · ${j.format === 'long' ? '16:9' : 'Shorts'}${j.revisions ? ` · ${j.revisions} QC-varv` : ''}</small></div>
+          <small>${esc(j.series)} · ${j.audience === 'barn' ? '🧸 Barn' : '🧑 Vuxna'} · ${FORMAT_LABEL[j.format] || j.format}${j.revisions ? ` · ${j.revisions} QC-varv` : ''}</small></div>
           <span class="status">${esc(STATUS_LABEL[j.status] || j.status)}</span>
         </li>`,
       )
@@ -278,7 +278,7 @@ export class UI {
             <p><b>Vinkel:</b> ${esc(job.research.angle)}</p>
             <ul>${job.research.facts.map((f) => `<li>${esc(f.claim)} <small>– ${esc(f.source)}</small></li>`).join('')}</ul>
           </details>` : ''}
-        ${job.video ? `<p class="files">Filer: ${['storyboard.json', 'subtitles.srt', 'voiceover.txt', ...(job.publish ? ['youtube-metadata.json'] : [])]
+        ${job.video ? `<p class="files">Filer: ${['storyboard.json', 'clips.json', 'subtitles.srt', 'voiceover.txt', ...(job.publish ? ['youtube-metadata.json'] : [])]
           .map((f) => `<a href="${api.fileUrl(job.id, f)}" target="_blank">${f}</a>`).join(' · ')}</p>` : ''}
         ${job.publish ? `<p class="done">📡 Klar för YouTube (privat, ${job.publish.mode}). ${job.audience === 'barn' ? 'Markerad som Made for Kids.' : ''}</p>` : ''}
         ${awaiting ? `

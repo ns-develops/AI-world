@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { emit } from './bus.mjs';
 import { config } from './config.mjs';
-import { sleep } from './agents/shared.mjs';
+import { normalizeFormat, sleep } from './agents/shared.mjs';
 import * as research from './agents/research.mjs';
 import * as script from './agents/script.mjs';
 import * as video from './agents/video.mjs';
@@ -104,7 +104,7 @@ export function createJob(input) {
     series,
     audience,
     language: input.language === 'en' ? 'en' : 'sv',
-    format: input.format === 'long' ? 'long' : 'short',
+    format: normalizeFormat(input.format),
     topic: String(input.topic || '').trim().slice(0, 200),
     status: 'queued',
     revisions: 0,

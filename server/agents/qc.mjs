@@ -1,6 +1,6 @@
 import { askClaudeJson } from '../claude.mjs';
 import { config } from '../config.mjs';
-import { sleep, wordCount } from './shared.mjs';
+import { FORMATS, normalizeFormat, sleep, wordCount } from './shared.mjs';
 
 const KIDS_BLOCKLIST = ['döda', 'blod', 'vapen', 'skräck', 'läskig', 'köp nu', 'länk i bio', 'kill', 'blood', 'gun'];
 const IP_WORDS = ['disney', 'marvel', 'pokemon', 'pokémon', 'mario', 'elsa', 'spider-man', 'pixar', 'nintendo', 'logo'];
@@ -13,10 +13,15 @@ function localChecks(job) {
 
   // Ljud: talat tempo och längd
   const audio = { ok: true, note: `${v.durationSec} s berättarröst, röst: ${v.voice}` };
-  const max = job.format === 'long' ? 330 : 60;
-  if (v.durationSec > max) {
+  const fmt = FORMATS[normalizeFormat(job.format)];
+  if (v.durationSec > fmt.maxSec) {
     audio.ok = false;
-    issues.push(`Videon är ${v.durationSec} s – max ${max} s för formatet. Korta manuset.`);
+    issues.push(`Videon är ${v.durationSec} s – max ${fmt.maxSec} s för ${fmt.label}. Korta manuset.`);
+  }
+  // Minsta längd kontrolleras bara med riktiga manus (mock-mallarna är alltid korta)
+  if (config.useClaude && v.durationSec < fmt.minSec) {
+    audio.ok = false;
+    issues.push(`Videon är bara ${v.durationSec} s – minst ${fmt.minSec} s för ${fmt.label}. Skriv fler eller längre scener.`);
   }
   const long = s.scenes.filter((x) => wordCount(x.narration) > (job.audience === 'barn' ? 22 : 35));
   if (long.length) {

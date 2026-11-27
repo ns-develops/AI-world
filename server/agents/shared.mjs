@@ -18,10 +18,30 @@ export function audienceGuide(audience) {
   ].join(' ');
 }
 
+// Videoformat: Shorts, 5 min eller 10 min. Varje format har längdgränser som QC kontrollerar.
+export const FORMATS = {
+  short: { label: 'Shorts', aspect: '9:16', minSec: 20, maxSec: 60, scenes: '5–8', guide: 'YouTube Shorts, stående 9:16, 35–60 sekunder' },
+  '5min': { label: '5 min', aspect: '16:9', minSec: 180, maxSec: 330, scenes: '20–30', guide: 'liggande video 16:9, 4–5 minuter' },
+  '10min': { label: '10 min', aspect: '16:9', minSec: 420, maxSec: 630, scenes: '40–60', guide: 'liggande video 16:9, 8–10 minuter' },
+};
+
+export function normalizeFormat(format) {
+  if (format === 'long') return '5min'; // äldre värde
+  return FORMATS[format] ? format : 'short';
+}
+
 export function formatGuide(format) {
-  return format === 'long'
-    ? 'Format: liggande video 16:9, 3–5 minuter, 10–16 scener.'
-    : 'Format: YouTube Shorts, stående 9:16, 35–60 sekunder, 5–8 scener.';
+  const f = FORMATS[normalizeFormat(format)];
+  return `Format: ${f.guide}, ${f.scenes} scener. Varje scen ska gå att visa som ett animerat klipp på 4–10 sekunder.`;
+}
+
+// Hur bilderna ska skapas: egna animationer i kod (gratis) eller AI-videoklipp (t.ex. Runway, fas 2)
+export const VIDEO_PROVIDER = process.env.VIDEO_PROVIDER === 'ai' ? 'ai' : 'animation';
+
+export function styleGuide(audience) {
+  return audience === 'barn'
+    ? 'Mjuk, färgglad 3D-tecknad stil, pastellfärger, runda former, seriens lilla robot som huvudfigur, vänligt ljus.'
+    : 'Filmisk, stiliserad 3D-animation, dov färgskala, mjukt kontrastrikt ljus, seriens robot som återkommande figur.';
 }
 
 export function wordCount(text) {

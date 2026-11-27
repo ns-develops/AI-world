@@ -17,7 +17,7 @@ export interface Job {
   series: string;
   audience: 'barn' | 'vuxna';
   language: 'sv' | 'en';
-  format: 'short' | 'long';
+  format: 'short' | '5min' | '10min';
   topic: string;
   status: string;
   revisions: number;
