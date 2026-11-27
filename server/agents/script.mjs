@@ -15,7 +15,7 @@ export async function run(job, ctx) {
       system:
         'Du är Script Agent i en faceless YouTube-studio. Du skriver manus för berättarröst + bildbeskrivningar. ' +
         'Bildbeskrivningar ska gå att skapa med AI-illustration eller licensfri stock-video – aldrig kända figurer, ' +
-        'varumärken, logotyper eller upphovsrättsskyddade karaktärer. Svara ENDAST med JSON.',
+        'varumärken, logotyper eller upphovsrättsskyddade karaktärer. Svara med de fält som efterfrågas.',
       prompt: [
         `Serie: "${job.series}". Avsnittets ämne: ${job.research.topic}. Vinkel: ${job.research.angle}.`,
         audienceGuide(job.audience),
@@ -27,7 +27,7 @@ export async function run(job, ctx) {
         feedback.length ? `\nÄndringar som MÅSTE göras:\n${feedback.map((f) => '- ' + f).join('\n')}` : '',
         job.script ? `\nFörra versionen av manuset:\n${JSON.stringify(job.script)}` : '',
         '',
-        'Returnera JSON:',
+        'Fält i svaret:',
         '{"title": string, "hook": string,',
         ' "scenes": [{"narration": string, "visual": string, "onScreenText": string}],',
         ' "outro": string, "description": string, "tags": string[]}',

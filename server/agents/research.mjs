@@ -23,7 +23,7 @@ export async function run(job, ctx) {
       maxTokens: 3000,
       system:
         'Du är Research Agent i en faceless YouTube-studio. Du hittar ämnen och samlar verifierbara fakta med källor. ' +
-        'Svara ENDAST med JSON.',
+        'Svara med de fält som efterfrågas.',
       prompt: [
         `Serie: "${job.series}".`,
         audienceGuide(job.audience),
@@ -32,7 +32,7 @@ export async function run(job, ctx) {
         job.topic ? `Ämne från CEO: ${job.topic}` : 'Föreslå själv ett ämne som passar serien.',
         job.previousTitles.length ? `Undvik ämnen som redan gjorts: ${job.previousTitles.join('; ')}` : '',
         '',
-        'Returnera JSON:',
+        'Fält i svaret:',
         '{"topic": string, "angle": string, "whyItWorks": string,',
         ' "facts": [{"claim": string, "source": string}],  // 4–8 fakta, källa = namn + URL om du har',
         ' "keywords": string[], "risks": string[]}  // risker: osäkra fakta, känsliga områden',

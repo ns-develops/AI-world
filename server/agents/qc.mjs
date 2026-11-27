@@ -60,7 +60,7 @@ export async function run(job, ctx) {
     const review = await askClaudeJson({
       maxTokens: 2000,
       system:
-        'Du är Quality Control Agent i en YouTube-studio. Var noggrann och ärlig. Svara ENDAST med JSON.',
+        'Du är Quality Control Agent i en YouTube-studio. Var noggrann och ärlig. Svara med de fält som efterfrågas.',
       prompt: [
         `Målgrupp: ${job.audience}. Serie: ${job.series}.`,
         'Research (verifierade fakta):',
@@ -72,7 +72,7 @@ export async function run(job, ctx) {
         'Granska: 1) påståenden i manuset som inte stöds av researchen eller är fel,',
         '2) olämpligt innehåll för målgruppen, 3) upphovsrätts- eller varumärkesrisker i bildbeskrivningar,',
         '4) YouTube-policyrisker.',
-        'Returnera JSON: {"factsOk": boolean, "factsNote": string, "issues": string[]}',
+        'Fält i svaret: {"factsOk": boolean, "factsNote": string, "issues": string[]}',
         'Lista bara riktiga problem i issues – tom lista om allt är bra.',
       ].join('\n'),
     });
