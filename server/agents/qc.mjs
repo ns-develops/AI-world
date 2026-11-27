@@ -5,6 +5,10 @@ import { FORMATS, normalizeFormat, sleep, wordCount } from './shared.mjs';
 const KIDS_BLOCKLIST = ['döda', 'blod', 'vapen', 'skräck', 'läskig', 'köp nu', 'länk i bio', 'kill', 'blood', 'gun'];
 const IP_WORDS = ['disney', 'marvel', 'pokemon', 'pokémon', 'mario', 'elsa', 'spider-man', 'pixar', 'nintendo', 'logo'];
 
+// Matchar bara hela ord (så att t.ex. "gun" inte hittas i "gunga" och "mario" inte i "Marion")
+const hasWord = (text, word) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+
 function localChecks(job) {
   const issues = [];
   const v = job.video;
@@ -37,13 +41,13 @@ function localChecks(job) {
   }
 
   // Upphovsrätt
-  const ipHits = IP_WORDS.filter((w) => text.includes(w));
+  const ipHits = IP_WORDS.filter((w) => hasWord(text, w));
   const copyright = { ok: ipHits.length === 0, note: ipHits.length ? `Skyddade namn: ${ipHits.join(', ')}` : 'Bara egna illustrationer och licensfri stock' };
   if (ipHits.length) issues.push(`Upphovsrättsrisk: ${ipHits.join(', ')} förekommer i manuset.`);
 
   // Barnsäkerhet
   if (job.audience === 'barn') {
-    const hits = KIDS_BLOCKLIST.filter((w) => text.includes(w));
+    const hits = KIDS_BLOCKLIST.filter((w) => hasWord(text, w));
     if (hits.length) issues.push(`Olämpligt för barn: ${hits.join(', ')}.`);
   }
   return { audio, visual, copyright, issues };

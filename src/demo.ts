@@ -38,6 +38,10 @@ function srtTime(sec: number) {
   return `${p(Math.floor(ms / 3600000))}:${p(Math.floor((ms % 3600000) / 60000))}:${p(Math.floor((ms % 60000) / 1000))},${p(ms % 1000, 3)}`;
 }
 
+// Matchar bara hela ord (så att t.ex. "gun" inte hittas i "gunga" och "mario" inte i "Marion")
+const hasWord = (text: string, word: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+
 export class DemoEngine {
   private jobs = new Map<string, DemoJob>();
   private status: Record<AgentId, AgentStatus> = { research: 'idle', script: 'idle', video: 'idle', qc: 'idle', ceo: 'idle', publisher: 'idle' };
@@ -344,11 +348,11 @@ export class DemoEngine {
     const audio = { ok: v.durationSec <= max, note: `${v.durationSec} s berättarröst, röst: ${v.voice}` };
     if (!audio.ok) issues.push(`Videon är ${v.durationSec} s – max ${max} s för formatet.`);
     const visual = { ok: true, note: `${v.scenes.length} scener, ${v.aspect}` };
-    const ipHits = IP_WORDS.filter((w) => text.includes(w));
+    const ipHits = IP_WORDS.filter((w) => hasWord(text, w));
     const copyright = { ok: !ipHits.length, note: ipHits.length ? `Skyddade namn: ${ipHits.join(', ')}` : 'Bara egna animationer' };
     if (ipHits.length) issues.push(`Upphovsrättsrisk: ${ipHits.join(', ')}.`);
     if (job.audience === 'barn') {
-      const hits = KIDS_BLOCKLIST.filter((w) => text.includes(w));
+      const hits = KIDS_BLOCKLIST.filter((w) => hasWord(text, w));
       if (hits.length) issues.push(`Olämpligt för barn: ${hits.join(', ')}.`);
     }
     const fakta = { ok: true, note: 'Demoläge: fakta inte verifierade mot riktiga källor' };
