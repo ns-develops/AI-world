@@ -60,7 +60,7 @@ export class DemoEngine {
   }
 
   // ---------- Publika åtgärder (samma som serverns API) ----------
-  createJob(input: { series: string; audience: string; topic: string; language: string; format: string }): Job {
+  createJob(input: { series: string; audience: string; topic: string; language: string; format: string; clipSource?: string }): Job {
     const series = input.series.trim().slice(0, 80);
     if (!series) throw new Error('Ange ett serienamn');
     const job: DemoJob = {
@@ -122,6 +122,24 @@ export class DemoEngine {
       await this.produceFromScript(job);
     });
     return this.pub(job);
+  }
+
+  deleteJob(id: string) {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error('Avsnittet finns inte');
+    if (!['awaiting_approval', 'failed'].includes(job.status)) {
+      throw new Error('Avsnittet kan inte raderas medan agenterna jobbar med det');
+    }
+    this.jobs.delete(id);
+    for (const [key, url] of this.urls) {
+      if (key.startsWith(`${id}/`)) {
+        URL.revokeObjectURL(url);
+        this.urls.delete(key);
+      }
+    }
+    this.emit({ type: 'job_deleted', id });
+    this.ceoIdleIfDone();
+    return { ok: true };
   }
 
   fileUrl(id: string, name: string) {

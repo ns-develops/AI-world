@@ -35,8 +35,8 @@ export function formatGuide(format) {
   return `Format: ${f.guide}, ${f.scenes} scener. Varje scen ska gå att visa som ett animerat klipp på 4–10 sekunder.`;
 }
 
-// Hur bilderna ska skapas: egna animationer i kod (gratis) eller AI-videoklipp (t.ex. Runway, fas 2)
-export const VIDEO_PROVIDER = process.env.VIDEO_PROVIDER === 'ai' ? 'ai' : 'animation';
+// Hur bilderna skapas väljs per avsnitt: 'animation' = egna animationer i kod (gratis), 'runway' = Runway AI-klipp (kostar)
+export const normalizeClipSource = (v) => (v === 'runway' ? 'runway' : 'animation');
 
 export function styleGuide(audience) {
   return audience === 'barn'

@@ -18,6 +18,8 @@ export interface Job {
   audience: 'barn' | 'vuxna';
   language: 'sv' | 'en';
   format: 'short' | '5min' | '10min';
+  /** 'runway' = Runway AI-klipp (kostar), annars egna animationer i kod */
+  clipSource?: 'animation' | 'runway';
   topic: string;
   status: string;
   revisions: number;
@@ -25,7 +27,16 @@ export interface Job {
   updatedAt: number;
   research: { topic: string; angle: string; facts: { claim: string; source: string }[]; keywords: string[]; risks: string[] } | null;
   script: { title: string; hook: string; scenes: Scene[]; outro: string; description: string; tags: string[] } | null;
-  video: { aspect: string; durationSec: number; voice: string; scenes: (Scene & { duration: number; asset: { source: string } })[] } | null;
+  video: {
+    aspect: string;
+    durationSec: number;
+    voice: string;
+    audioFile?: string;
+    /** Runway AI-klipp i spelordning (finns när avsnittet använder Runway) */
+    runwayClips?: { id: string; scene: number; start: number; duration: number; file: string }[];
+    runwayCredits?: number;
+    scenes: (Scene & { start?: number; duration: number; asset: { source: string } })[];
+  } | null;
   qc: { passed: boolean; score: number; issues: string[]; checks: Record<string, Check> } | null;
   publish: { uploaded: boolean; mode: string; privacyStatus: string } | null;
   ceoFeedback: string | null;
@@ -37,6 +48,8 @@ export interface State {
   model: string | null;
   agentStatus: Record<AgentId, AgentStatus>;
   jobs: Job[];
+  /** Senaste raderna i agentchatten (sparade på servern) */
+  log?: { ts: number; agent: AgentId; text: string }[];
 }
 
 export type ServerEvent =
@@ -44,4 +57,5 @@ export type ServerEvent =
   | { type: 'job'; job: Job }
   | { type: 'agent_status'; agent: AgentId; status: AgentStatus; jobId: string | null }
   | { type: 'say'; agent: AgentId; text: string; jobId: string }
-  | { type: 'handoff'; from: AgentId; to: AgentId; jobId: string; label: string };
+  | { type: 'handoff'; from: AgentId; to: AgentId; jobId: string; label: string }
+  | { type: 'job_deleted'; id: string };

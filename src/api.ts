@@ -1,7 +1,7 @@
 import { DemoEngine } from './demo';
 import type { Job, ServerEvent } from './types';
 
-type JobInput = { series: string; audience: string; topic: string; language: string; format: string };
+type JobInput = { series: string; audience: string; topic: string; language: string; format: string; clipSource?: string };
 
 /** Backend-adress. Tom = samma server (lokalt via Vites proxy). På Vercel pekar den på Railway. */
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -92,6 +92,8 @@ export const api = {
   approve: (id: string) => (demo ? runDemo((d) => d.approve(id)) : post<Job>(`/api/jobs/${id}/approve`, {})),
   requestChanges: (id: string, feedback: string) =>
     demo ? runDemo((d) => d.requestChanges(id, feedback)) : post<Job>(`/api/jobs/${id}/changes`, { feedback }),
+  deleteJob: (id: string) => (demo ? runDemo((d) => d.deleteJob(id)) : post<{ ok: boolean }>(`/api/jobs/${id}/delete`, {})),
+  clipUrl: (id: string, file: string) => `${BASE}/api/jobs/${id}/clips/${file}${token ? `?token=${encodeURIComponent(token)}` : ''}`,
   fileUrl: (id: string, name: string) =>
     demo ? demo.fileUrl(id, name) : `${BASE}/api/jobs/${id}/files/${name}${token ? `?token=${encodeURIComponent(token)}` : ''}`,
 

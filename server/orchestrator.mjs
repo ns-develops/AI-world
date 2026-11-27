@@ -1,14 +1,15 @@
 // Orkestreraren: styr flödet mellan agenterna.
 // Research → Script → Video → QC (→ tillbaka till Script vid fel) → CEO (du) → Publisher
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { emit } from './bus.mjs';
 import { config } from './config.mjs';
-import { normalizeFormat, sleep } from './agents/shared.mjs';
+import { normalizeClipSource, normalizeFormat, sleep } from './agents/shared.mjs';
 import * as research from './agents/research.mjs';
 import * as script from './agents/script.mjs';
 import * as video from './agents/video.mjs';
+import * as runwayAgent from './agents/runway.mjs';
 import * as qc from './agents/qc.mjs';
 import * as publisher from './agents/publisher.mjs';
 
@@ -23,13 +24,85 @@ const enqueue = (fn) => {
 };
 
 function publicJob(job) {
-  const { previousTitles, ...rest } = job;
+  const { previousTitles, dir, log, ...rest } = job;
   return rest;
+}
+
+// ---------- Sparning: varje avsnitt sparas som job.json i sin mapp ----------
+const saveTimers = new Map();
+function persist(job) {
+  clearTimeout(saveTimers.get(job.id));
+  saveTimers.set(
+    job.id,
+    setTimeout(async () => {
+      saveTimers.delete(job.id);
+      if (!jobs.has(job.id)) return; // raderat under tiden
+      try {
+        await mkdir(job.dir, { recursive: true });
+        const { dir, ...data } = job;
+        await writeFile(path.join(job.dir, 'job.json'), JSON.stringify(data, null, 2));
+      } catch (err) {
+        console.error('Kunde inte spara avsnitt', job.id, err.message);
+      }
+    }, 300),
+  );
+}
+
+function logEntry(job, entry) {
+  job.log.push(entry);
+  if (job.log.length > 400) job.log.splice(0, job.log.length - 400);
+  persist(job);
 }
 
 function update(job, patch) {
   Object.assign(job, patch, { updatedAt: Date.now() });
   emit({ type: 'job', job: publicJob(job) });
+  persist(job);
+}
+
+const RUNNING = new Set(['queued', 'research', 'script', 'video', 'qc', 'publishing']);
+
+/** Läser in sparade avsnitt när servern startar. Pågående avsnitt kan inte fortsätta och markeras som avbrutna. */
+export async function loadJobs() {
+  let dirs = [];
+  try {
+    dirs = await readdir(config.outputDir, { withFileTypes: true });
+  } catch {
+    return 0; // ingen mapp än
+  }
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    try {
+      const job = JSON.parse(await readFile(path.join(config.outputDir, d.name, 'job.json'), 'utf8'));
+      job.dir = path.join(config.outputDir, d.name);
+      job.log ??= [];
+      if (RUNNING.has(job.status)) {
+        job.status = 'failed';
+        job.error = 'Avbröts när servern startades om – radera avsnittet eller gör ett nytt';
+      }
+      jobs.set(job.id, job);
+    } catch {
+      /* mapp utan job.json (äldre avsnitt) hoppas över */
+    }
+  }
+  for (const job of jobs.values()) {
+    job.previousTitles = [...jobs.values()].filter((j) => j.series === job.series && j.script && j.id !== job.id).map((j) => j.script.title);
+    persist(job);
+  }
+  if ([...jobs.values()].some((j) => j.status === 'awaiting_approval')) agentStatus.ceo = 'waiting';
+  return jobs.size;
+}
+
+/** Senaste raderna i agentchatten, från alla avsnitt, för att visa direkt när sidan laddas. */
+function recentLog(limit = 150) {
+  return [...jobs.values()]
+    .flatMap((j) =>
+      j.log.map((e) =>
+        e.from ? { ts: e.ts, agent: e.from, text: `→ lämnar ${e.label} till ${e.to}` } : { ts: e.ts, agent: e.agent, text: e.text },
+      ),
+    )
+    .sort((a, b) => a.ts - b.ts)
+    .slice(-limit);
 }
 
 function setStatus(agent, status, jobId) {
@@ -39,7 +112,7 @@ function setStatus(agent, status, jobId) {
 
 async function handoff(from, to, job, label) {
   emit({ type: 'handoff', from, to, jobId: job.id, label });
-  job.log.push({ ts: Date.now(), from, to, label });
+  logEntry(job, { ts: Date.now(), from, to, label });
   await sleep(config.handoffMs);
 }
 
@@ -50,7 +123,7 @@ async function step(job, agent, module) {
     jobDir: job.dir,
     say: (text) => {
       emit({ type: 'say', agent, text, jobId: job.id });
-      job.log.push({ ts: Date.now(), agent, text });
+      logEntry(job, { ts: Date.now(), agent, text });
     },
   };
   try {
@@ -65,6 +138,7 @@ async function step(job, agent, module) {
 async function fail(job, agent, err) {
   console.error(`[${agent}]`, err);
   emit({ type: 'say', agent, text: `Fel: ${err.message}`, jobId: job.id });
+  logEntry(job, { ts: Date.now(), agent, text: `Fel: ${err.message}` });
   update(job, { status: 'failed', error: `${agent}: ${err.message}` });
 }
 
@@ -85,7 +159,22 @@ async function produceFromScript(job) {
       job.revisions += 1;
       await handoff('qc', 'script', job, 'QC-anmärkningar');
     }
-    await handoff('qc', 'ceo', job, 'färdig video');
+    const wantsRunway = job.clipSource === 'runway';
+    if (config.useVoice || (wantsRunway && config.useRunway)) {
+      // Röst och Runway-klipp beställs bara för manus som QC har godkänt
+      await handoff('qc', 'video', job, 'godkänt manus');
+      agent = 'video';
+      if (config.useVoice) job.video = await step(job, 'video', { run: video.voice });
+      if (wantsRunway && config.useRunway) job.video = await step(job, 'video', { run: runwayAgent.clips });
+      await handoff('video', 'ceo', job, 'färdig video');
+    } else {
+      if (wantsRunway) {
+        const text = 'Runway-nyckel saknas – förhandsvisningen visar animationer i stället.';
+        emit({ type: 'say', agent: 'video', text, jobId: job.id });
+        logEntry(job, { ts: Date.now(), agent: 'video', text });
+      }
+      await handoff('qc', 'ceo', job, 'färdig video');
+    }
     job.ceoFeedback = null;
     setStatus('ceo', 'waiting', job.id);
     update(job, { status: 'awaiting_approval' });
@@ -105,6 +194,7 @@ export function createJob(input) {
     audience,
     language: input.language === 'en' ? 'en' : 'sv',
     format: normalizeFormat(input.format),
+    clipSource: normalizeClipSource(input.clipSource),
     topic: String(input.topic || '').trim().slice(0, 200),
     status: 'queued',
     revisions: 0,
@@ -156,6 +246,7 @@ export function approve(id) {
   (async () => {
     try {
       emit({ type: 'say', agent: 'ceo', text: `Godkänt: "${job.script.title}" 👑`, jobId: id });
+      logEntry(job, { ts: Date.now(), agent: 'ceo', text: `Godkänt: "${job.script.title}" 👑` });
       await handoff('ceo', 'publisher', job, 'godkänd video');
       job.publish = await step(job, 'publisher', publisher);
       update(job, { status: 'published' });
@@ -177,10 +268,26 @@ export function requestChanges(id, feedback) {
   ceoIdleIfDone();
   enqueue(async () => {
     emit({ type: 'say', agent: 'ceo', text: `Ändra: ${text}`, jobId: id });
+    logEntry(job, { ts: Date.now(), agent: 'ceo', text: `Ändra: ${text}` });
     await handoff('ceo', 'script', job, 'CEO-feedback');
     await produceFromScript(job);
   });
   return publicJob(job);
+}
+
+// Avsnitt du inte är nöjd med kan raderas innan de publiceras (inte medan agenterna jobbar)
+const DELETABLE = new Set(['awaiting_approval', 'failed']);
+
+export async function deleteJob(id) {
+  const job = jobs.get(id);
+  if (!job) throw new Error('Avsnittet finns inte');
+  if (job.status === 'published' || job.status === 'publishing') throw new Error('Publicerade avsnitt kan inte raderas här');
+  if (!DELETABLE.has(job.status)) throw new Error('Avsnittet kan inte raderas medan agenterna jobbar med det');
+  jobs.delete(id);
+  await rm(job.dir, { recursive: true, force: true });
+  emit({ type: 'job_deleted', id });
+  ceoIdleIfDone();
+  return { ok: true };
 }
 
 export function getJob(id) {
@@ -193,5 +300,6 @@ export function getState() {
     model: config.useClaude ? config.model : null,
     agentStatus,
     jobs: [...jobs.values()].map(publicJob).sort((a, b) => b.createdAt - a.createdAt),
+    log: recentLog(),
   };
 }

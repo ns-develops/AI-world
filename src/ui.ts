@@ -19,6 +19,7 @@ export class UI {
   private openJobId: string | null = null;
   private els: Record<string, HTMLElement> = {};
   private player: { stop: () => void } | null = null;
+  private real = false;
 
   constructor(root: HTMLElement) {
     root.innerHTML = `
@@ -50,12 +51,18 @@ export class UI {
                 <select name="audience"><option value="barn">Barn</option><option value="vuxna">Vuxna</option></select>
               </label>
               <label>Format
-                <select name="format"><option value="short">Shorts 9:16 (max 60 s)</option><option value="5min">5 min 16:9</option><option value="10min">10 min 16:9</option></select>
+                <select name="format"><option value="short">Shorts 9:16 (max 60 s)</option></select>
               </label>
               <label>Språk
                 <select name="language"><option value="sv">Svenska</option><option value="en">English</option></select>
               </label>
             </div>
+            <label class="real-only" hidden>Bild
+              <select name="clipSource">
+                <option value="animation">Animation i kod</option>
+                <option value="runway">Runway AI-klipp</option>
+              </select>
+            </label>
             <label>Ämne <small>(valfritt – annars hittar Research Agent ett)</small>
               <input name="topic" maxlength="200" placeholder="t.ex. Varför har zebror ränder?" />
             </label>
@@ -90,7 +97,14 @@ export class UI {
       const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
       this.els['form-error'].textContent = '';
       try {
-        await api.createJob({ series: data.series, audience: data.audience, topic: data.topic, language: data.language, format: data.format });
+        await api.createJob({
+          series: data.series,
+          audience: data.audience,
+          topic: data.topic,
+          language: data.language,
+          format: data.format,
+          ...(this.real ? { clipSource: data.clipSource } : {}),
+        });
         (form.elements.namedItem('topic') as HTMLInputElement).value = '';
         if (window.matchMedia('(max-width: 800px)').matches) {
           (document.activeElement as HTMLElement | null)?.blur();
@@ -107,6 +121,12 @@ export class UI {
       if (job) this.openJob(job.id);
     });
     this.els.jobs.addEventListener('click', (e) => {
+      const del = (e.target as HTMLElement).closest<HTMLButtonElement>('.delete-job');
+      if (del) {
+        e.stopPropagation();
+        void this.confirmDelete(del);
+        return;
+      }
       const li = (e.target as HTMLElement).closest<HTMLElement>('[data-job]');
       if (li) this.openJob(li.dataset.job!);
     });
@@ -158,6 +178,9 @@ export class UI {
       m.textContent =
         state.mode === 'claude' ? `● Claude API · ${state.model}` : state.mode === 'demo' ? '● Demoläge – simulerade agenter' : '● Mock-läge';
       m.className = `pill ${state.mode}`;
+      // Valen för riktiga klipp visas bara när man har åtkomst (inte i demoläget)
+      this.real = state.mode !== 'demo';
+      document.querySelectorAll<HTMLElement>('.real-only').forEach((el) => (el.hidden = !this.real));
       if (state.mode === 'demo') {
         const series = document.querySelector<HTMLInputElement>('#new input[name="series"]');
         if (series && !series.value) series.value = 'Lilla Varför';
@@ -176,6 +199,12 @@ export class UI {
     this.renderJobs();
     if (this.openJobId === job.id && prev?.status !== job.status) this.openJob(job.id);
     if (job.status === 'awaiting_approval' && prev?.status !== 'awaiting_approval') this.toast(`👑 "${job.script?.title}" väntar på ditt godkännande`);
+  }
+
+  /** Visar sparad agentchatt när sidan laddas. */
+  setLogs(entries: { ts: number; agent: AgentId; text: string }[]) {
+    this.logs = entries.slice(-300).map((e) => ({ ...e }));
+    this.setFilter(this.filter);
   }
 
   addLog(agent: AgentId, text: string) {
@@ -218,6 +247,39 @@ export class UI {
     return li;
   }
 
+  removeJob(id: string) {
+    this.jobs.delete(id);
+    if (this.openJobId === id) this.closeModal();
+    this.renderJobs();
+  }
+
+  /** Radera i två steg: första klicket frågar, andra klicket raderar. */
+  private async confirmDelete(btn: HTMLButtonElement) {
+    const id = btn.dataset.id!;
+    const job = this.jobs.get(id);
+    if (job && !['awaiting_approval', 'failed'].includes(job.status)) return;
+    if (btn.dataset.confirm !== '1') {
+      btn.dataset.confirm = '1';
+      btn.textContent = 'Radera?';
+      btn.classList.add('confirm');
+      setTimeout(() => {
+        if (btn.isConnected && btn.dataset.confirm === '1') {
+          btn.dataset.confirm = '';
+          btn.textContent = '🗑';
+          btn.classList.remove('confirm');
+        }
+      }, 3500);
+      return;
+    }
+    try {
+      await api.deleteJob(id);
+      this.removeJob(id);
+      this.toast('Avsnittet är raderat');
+    } catch (err) {
+      this.toast((err as Error).message);
+    }
+  }
+
   private renderJobs() {
     const list = [...this.jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
     const pending = list.filter((j) => j.status === 'awaiting_approval').length;
@@ -231,8 +293,9 @@ export class UI {
       .map(
         (j) => `<li data-job="${j.id}" class="job s-${j.status}">
           <div><b>${esc(j.script?.title || j.research?.topic || j.topic || 'Letar ämne…')}</b>
-          <small>${esc(j.series)} · ${j.audience === 'barn' ? '🧸 Barn' : '🧑 Vuxna'} · ${FORMAT_LABEL[j.format] || j.format}${j.revisions ? ` · ${j.revisions} QC-varv` : ''}</small></div>
+          <small>${esc(j.series)} · ${j.audience === 'barn' ? '🧸 Barn' : '🧑 Vuxna'} · ${FORMAT_LABEL[j.format] || j.format}${j.clipSource === 'runway' ? ' · <span class="runway-tag">Runway</span>' : ''}${j.revisions ? ` · ${j.revisions} QC-varv` : ''}</small></div>
           <span class="status">${esc(STATUS_LABEL[j.status] || j.status)}</span>
+          ${['awaiting_approval', 'failed'].includes(j.status) ? `<button type="button" class="delete-job" data-id="${j.id}" aria-label="Radera avsnittet" title="Radera">🗑</button>` : ''}
         </li>`,
       )
       .join('');
@@ -253,7 +316,7 @@ export class UI {
     m.innerHTML = `
       <div class="sheet">
         <button class="close" aria-label="Stäng">✕</button>
-        <p class="eyebrow">${esc(job.series)} · ${job.audience === 'barn' ? 'Barn' : 'Vuxna'} · ${esc(STATUS_LABEL[job.status] || job.status)}</p>
+        <p class="eyebrow">${esc(job.series)} · ${job.audience === 'barn' ? 'Barn' : 'Vuxna'} · ${esc(FORMAT_LABEL[job.format] || job.format)}${job.clipSource === 'runway' ? ' · <span class="runway-tag">Runway AI-klipp</span>' : ''} · ${esc(STATUS_LABEL[job.status] || job.status)}</p>
         <h2>${esc(s?.title || job.research?.topic || 'Produktion pågår…')}</h2>
         ${job.error ? `<p class="error">${esc(job.error)}</p>` : ''}
         ${job.video ? `
@@ -261,7 +324,7 @@ export class UI {
             <canvas class="stage" id="stage" width="${job.video.aspect === '9:16' ? 270 : 640}" height="${job.video.aspect === '9:16' ? 480 : 360}"></canvas>
             <div class="controls"><button class="primary" id="play">▶ Spela upp förhandsvisning</button>
             <span>${job.video.durationSec} s · ${job.video.scenes.length} scener · röst: ${esc(job.video.voice)}</span></div>
-            <p class="hint">Animerad förhandsvisning gjord i kod, uppläst av webbläsarens röst. Riktig röst och mp4-fil kommer i fas 2.</p>
+            <p class="hint">${job.video.audioFile ? 'Animerad förhandsvisning med den riktiga rösten från ElevenLabs.' : 'Animerad förhandsvisning, uppläst av webbläsarens röst.'}${job.clipSource === 'runway' ? (job.video.runwayClips?.length ? ` Bilden är ${job.video.runwayClips.length} Runway AI-klipp (ca ${job.video.runwayCredits} krediter).` : ' Runway-klipp saknas, så animationer visas i stället.') : ''} Färdig mp4-fil kommer i nästa steg.</p>
           </div>` : '<p class="hint">Agenterna jobbar på det här avsnittet…</p>'}
         ${qc ? `
           <h3>Quality Control ${qc.passed ? '✅' : '⚠️'} <small>${qc.score}/100</small></h3>
@@ -278,7 +341,7 @@ export class UI {
             <p><b>Vinkel:</b> ${esc(job.research.angle)}</p>
             <ul>${job.research.facts.map((f) => `<li>${esc(f.claim)} <small>– ${esc(f.source)}</small></li>`).join('')}</ul>
           </details>` : ''}
-        ${job.video ? `<p class="files">Filer: ${['storyboard.json', 'clips.json', 'subtitles.srt', 'voiceover.txt', ...(job.publish ? ['youtube-metadata.json'] : [])]
+        ${job.video ? `<p class="files">Filer: ${['storyboard.json', 'clips.json', 'subtitles.srt', 'voiceover.txt', ...(job.video.audioFile ? [job.video.audioFile] : []), ...(job.publish ? ['youtube-metadata.json'] : [])]
           .map((f) => `<a href="${api.fileUrl(job.id, f)}" target="_blank">${f}</a>`).join(' · ')}</p>` : ''}
         ${job.publish ? `<p class="done">📡 Klar för YouTube (privat, ${job.publish.mode}). ${job.audience === 'barn' ? 'Markerad som Made for Kids.' : ''}</p>` : ''}
         ${awaiting ? `
@@ -324,7 +387,12 @@ export class UI {
     this.player?.stop();
     const stage = this.els.modal.querySelector<HTMLCanvasElement>('#stage');
     if (!stage || !job.video) return;
-    this.player = playScenes(stage, job);
+    this.player = playScenes(
+      stage,
+      job,
+      job.video.audioFile ? api.fileUrl(job.id, job.video.audioFile) : undefined,
+      (file) => api.clipUrl(job.id, file),
+    );
     const btn = this.els.modal.querySelector<HTMLButtonElement>('#play');
     if (btn) btn.textContent = '↻ Spela igen';
   }

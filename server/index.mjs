@@ -1,11 +1,12 @@
 import { ROOT } from './loadEnv.mjs';
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { bus } from './bus.mjs';
 import { config } from './config.mjs';
-import { approve, createJob, getJob, getState, requestChanges } from './orchestrator.mjs';
+import { approve, createJob, deleteJob, getJob, getState, loadJobs, requestChanges } from './orchestrator.mjs';
 import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
 
 // Bara dessa webbadresser (t.ex. din Vercel-sida) får prata med servern från en webbläsare
@@ -79,6 +80,7 @@ const JOB_FILES = {
   'voiceover.txt': 'text/plain; charset=utf-8',
   'storyboard.json': 'application/json; charset=utf-8',
   'clips.json': 'application/json; charset=utf-8',
+  'voice.mp3': 'audio/mpeg',
   'youtube-metadata.json': 'application/json; charset=utf-8',
 };
 const STATIC_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -125,7 +127,10 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    let m = p.match(/^\/api\/jobs\/([\w-]+)\/(approve|changes)$/);
+    let m = p.match(/^\/api\/jobs\/([\w-]+)\/delete$/);
+    if (req.method === 'POST' && m) return json(res, 200, await deleteJob(m[1]));
+
+    m = p.match(/^\/api\/jobs\/([\w-]+)\/(approve|changes)$/);
     if (req.method === 'POST' && m) {
       const body = await readBody(req);
       if (m[2] === 'approve') return json(res, 200, approve(m[1]));
@@ -136,6 +141,23 @@ const server = http.createServer(async (req, res) => {
         refundQuota();
         throw err;
       }
+    }
+
+    m = p.match(/^\/api\/jobs\/([\w-]+)\/clips\/([\w-]+\.mp4)$/);
+    if (req.method === 'GET' && m) {
+      const job = getJob(m[1]);
+      const file = job ? path.join(job.dir, 'clips', m[2]) : null;
+      if (!file || !existsSync(file)) return json(res, 404, { error: 'Klippet finns inte' });
+      const { size } = await stat(file);
+      const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+      if (range) {
+        const start = range[1] ? Number(range[1]) : 0;
+        const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+        res.writeHead(206, { 'content-type': 'video/mp4', 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': end - start + 1 });
+        return createReadStream(file, { start, end }).pipe(res);
+      }
+      res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'accept-ranges': 'bytes' });
+      return createReadStream(file).pipe(res);
     }
 
     m = p.match(/^\/api\/jobs\/([\w-]+)\/files\/([\w.-]+)$/);
@@ -163,8 +185,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const loaded = await loadJobs();
+
 server.listen(config.port, () => {
-  const mode = `${config.useClaude ? `Claude API (${config.model})` : 'mock-läge'}${locked ? ', låst med åtkomstkoder' : ', OLÅST (bara för lokal utveckling)'}`;
+  const mode = `${config.useVoice ? 'röst: ElevenLabs, ' : ''}${config.useRunway ? 'Runway: på, ' : ''}${config.useClaude ? `Claude API (${config.model})` : 'mock-läge'}${locked ? ', låst med åtkomstkoder' : ', OLÅST (bara för lokal utveckling)'}`;
   console.log(`🌍 AI-World-servern körs på http://localhost:${config.port} – ${mode}`);
   console.log(`   Projektmapp: ${ROOT}`);
+  console.log(`   Avsnitt sparas i: ${config.outputDir} (${loaded} inlästa)`);
 });

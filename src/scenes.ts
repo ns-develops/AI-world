@@ -165,6 +165,11 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
     c.fillRect(0, groundY, W, H - groundY);
     robot(W / 2, groundY - 64 * k, t, mode);
 
+    overlay(sc, lt, reveal);
+  }
+
+  /** Rubrik och undertexter ovanpå bilden (används både för kod-animationer och Runway-klipp). */
+  function overlay(sc: (typeof scenes)[number], lt: number, reveal: number) {
     // rubriktext som tonar in
     const title = sc.onScreenText || '';
     if (title) {
@@ -199,6 +204,19 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
       c.fillStyle = '#ffffff';
       lines.forEach((l, n) => c.fillText(l, W / 2, by + 22 * k + n * lh));
     }
+    }
+
+  /** Ritar en bildruta från ett Runway-klipp (beskuren så att den fyller rutan) och lägger på text. */
+  function drawVideo(video: HTMLVideoElement, i: number, lt: number, reveal: number) {
+    c.fillStyle = '#000';
+    c.fillRect(0, 0, W, H);
+    if (video.readyState >= 2 && video.videoWidth) {
+      const scale = Math.max(W / video.videoWidth, H / video.videoHeight);
+      const vw = video.videoWidth * scale;
+      const vh = video.videoHeight * scale;
+      c.drawImage(video, (W - vw) / 2, (H - vh) / 2, vw, vh);
+    }
+    overlay(scenes[i], lt, reveal);
   }
 
   function end() {
@@ -210,7 +228,7 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
     c.fillText('Slut', W / 2, H / 2);
   }
 
-  return { draw, end, count: scenes.length };
+  return { draw, drawVideo, end, count: scenes.length };
 }
 
 /** Visar första bilden innan man trycker på play. */
@@ -218,8 +236,128 @@ export function drawPoster(canvas: HTMLCanvasElement, job: Job) {
   createRenderer(canvas, job).draw(0, 0, 1, 0);
 }
 
-/** Spelar upp alla scener med animation, undertexter och webbläsarens röst. */
-export function playScenes(canvas: HTMLCanvasElement, job: Job) {
+/** Spelar upp alla scener. Med audioUrl används den riktiga rösten (ElevenLabs), annars webbläsarens röst. */
+export function playScenes(canvas: HTMLCanvasElement, job: Job, audioUrl?: string, clipUrl?: (file: string) => string) {
+  const clips = job.video?.runwayClips;
+  if (clips?.length && clipUrl) return playWithClips(canvas, job, clips, clipUrl, audioUrl);
+  if (audioUrl) return playWithAudio(canvas, job, audioUrl);
+  return playWithSpeech(canvas, job);
+}
+
+/** Runway AI-klipp i rätt ordning, synkade med rösten (eller en klocka om rösten saknas). */
+function playWithClips(
+  canvas: HTMLCanvasElement,
+  job: Job,
+  clips: NonNullable<NonNullable<Job['video']>['runwayClips']>,
+  clipUrl: (file: string) => string,
+  audioUrl?: string,
+) {
+  const r = createRenderer(canvas, job);
+  const scenes = job.video!.scenes;
+  const sceneStarts = scenes.map((sc, i) => sc.start ?? scenes.slice(0, i).reduce((s, x) => s + x.duration, 0));
+  const total = sceneStarts[scenes.length - 1] + scenes[scenes.length - 1].duration;
+
+  // Två videoelement som turas om, så att nästa klipp hinner laddas
+  const players = [0, 1].map(() => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    Object.assign(v.style, { position: 'absolute', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
+    canvas.parentElement?.appendChild(v);
+    return v;
+  });
+  let current = -1;
+  let active = 0;
+  const load = (idx: number, el: HTMLVideoElement) => {
+    if (idx < clips.length && el.dataset.clip !== String(idx)) {
+      el.dataset.clip = String(idx);
+      el.src = clipUrl(clips[idx].file);
+    }
+  };
+  load(0, players[0]);
+  load(1, players[1]);
+
+  const audio = audioUrl ? new Audio(audioUrl) : null;
+  const t0 = performance.now();
+  const now = () => (audio ? audio.currentTime : (performance.now() - t0) / 1000);
+  const ended = () => (audio ? audio.ended : now() >= total);
+  let stopped = false;
+  let raf = 0;
+
+  const frame = () => {
+    if (stopped) return;
+    const ct = now();
+    let ci = 0;
+    while (ci < clips.length - 1 && ct >= clips[ci + 1].start) ci++;
+    if (ci !== current) {
+      current = ci;
+      active = players.findIndex((p) => p.dataset.clip === String(ci));
+      if (active < 0) {
+        active = 0;
+        load(ci, players[0]);
+      }
+      const v = players[active];
+      v.currentTime = 0;
+      void v.play().catch(() => {});
+      load(ci + 1, players[1 - active]); // ladda nästa i det andra elementet
+    }
+    let si = 0;
+    while (si < scenes.length - 1 && ct >= sceneStarts[si + 1]) si++;
+    const lt = ct - sceneStarts[si];
+    r.drawVideo(players[active], si, lt, ended() ? 1 : Math.min(1, lt / Math.max(0.5, scenes[si].duration * 0.85)));
+    if (ended()) r.end();
+    raf = requestAnimationFrame(frame);
+  };
+  void audio?.play().catch(() => {});
+  raf = requestAnimationFrame(frame);
+  return {
+    stop() {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      audio?.pause();
+      players.forEach((p) => {
+        p.pause();
+        p.remove();
+      });
+    },
+  };
+}
+
+function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string) {
+  const r = createRenderer(canvas, job);
+  const scenes = job.video!.scenes;
+  const starts: number[] = [];
+  let acc = 0;
+  for (const sc of scenes) {
+    starts.push(sc.start ?? acc);
+    acc = (sc.start ?? acc) + sc.duration;
+  }
+  const audio = new Audio(audioUrl);
+  let stopped = false;
+  let raf = 0;
+  const frame = () => {
+    if (stopped) return;
+    const ct = audio.currentTime;
+    let i = 0;
+    while (i < scenes.length - 1 && ct >= starts[i + 1]) i++;
+    const lt = ct - starts[i];
+    r.draw(i, ct, lt, audio.ended ? 1 : Math.min(1, lt / Math.max(0.5, scenes[i].duration * 0.85)));
+    if (audio.ended) r.end();
+    raf = requestAnimationFrame(frame);
+  };
+  void audio.play().catch(() => r.end());
+  raf = requestAnimationFrame(frame);
+  return {
+    stop() {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      audio.pause();
+    },
+  };
+}
+
+function playWithSpeech(canvas: HTMLCanvasElement, job: Job) {
   const r = createRenderer(canvas, job);
   const scenes = job.video!.scenes;
   const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;

@@ -32,6 +32,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pill.mock { color: #8a6d00; }
 .pill.claude { color: #1f7a4d; }
 .pill.demo { color: #5b4bd6; }
+.runway-tag { background: #23263a; color: #fff; padding: 1px 6px; border-radius: 6px; font-size: 10px; letter-spacing: 0.02em; }
+label[hidden] { display: none; }
 .pill.offline { color: #c0392b; }
 .nav-hint { color: var(--muted); }
 .nav-hint .mob { display: none; }
@@ -65,6 +67,9 @@ input:focus, select:focus, textarea:focus { border-color: #b07cff; }
 .job:hover { border-color: #b07cff; }
 .job b { display: block; font-size: 13px; font-weight: 600; }
 .job small { color: var(--muted); font-size: 11px; }
+.delete-job { border: 0; background: none; cursor: pointer; font-size: 14px; padding: 4px 6px; border-radius: 8px; opacity: 0.55; flex: none; }
+.delete-job:hover { opacity: 1; background: #fbe9e7; }
+.delete-job.confirm { opacity: 1; background: #c0392b; color: #fff; font-size: 11px; font-weight: 600; }
 .status { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: #eef1ff; white-space: nowrap; }
 .s-awaiting_approval { border-color: var(--gold); }
 .s-awaiting_approval .status { background: var(--gold); }
@@ -99,6 +104,7 @@ input:focus, select:focus, textarea:focus { border-color: #b07cff; }
 .eyebrow { margin: 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
 .close { position: absolute; top: 14px; right: 14px; border: 0; background: #f1ece2; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
 .hint { color: var(--muted); font-size: 12px; }
+.player { position: relative; }
 .player .stage { display: block; width: 100%; height: auto; border-radius: 16px; background: #222; }
 .player.vertical .stage { width: 270px; max-width: 100%; margin: 0 auto; }
 .controls { display: flex; gap: 12px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }

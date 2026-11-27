@@ -19,6 +19,7 @@ void api.connect(
       case 'hello':
         ui.setConnection(true, e.state);
         ui.setJobs(e.state.jobs);
+        if (e.state.log) ui.setLogs(e.state.log);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);
         break;
       case 'job':
@@ -31,6 +32,9 @@ void api.connect(
       case 'say':
         world.say(e.agent, e.text);
         ui.addLog(e.agent, e.text);
+        break;
+      case 'job_deleted':
+        ui.removeJob(e.id);
         break;
       case 'handoff':
         world.handoff(e.from, e.to, e.label);

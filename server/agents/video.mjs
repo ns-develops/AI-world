@@ -3,7 +3,7 @@
 // eller för AI-videoklipp (t.ex. Runway) i fas 2. Fas 2: ElevenLabs-röst + FFmpeg-rendering.
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { FORMATS, normalizeFormat, sleep, styleGuide, VIDEO_PROVIDER, wordCount } from './shared.mjs';
+import { FORMATS, normalizeClipSource, normalizeFormat, sleep, styleGuide, wordCount } from './shared.mjs';
 
 const MAX_CLIP_SEC = 10; // AI-videotjänster gör oftast klipp på 5–10 sekunder
 
@@ -23,10 +23,26 @@ function chunk(text, size = 8) {
   return out;
 }
 
+function buildSrt(scenes) {
+  let n = 0;
+  const srt = scenes
+    .flatMap((s) => {
+      const lines = chunk(s.narration);
+      const per = s.duration / lines.length;
+      return lines.map((line, k) => {
+        n += 1;
+        return `${n}\n${srtTime(s.start + k * per)} --> ${srtTime(s.start + (k + 1) * per)}\n${line}\n`;
+      });
+    })
+    .join('\n');
+  return { srt, count: n };
+}
+
 export async function run(job, ctx) {
   const wordsPerSec = job.audience === 'barn' ? 2.1 : 2.6;
   const aspect = FORMATS[normalizeFormat(job.format)].aspect;
   const style = styleGuide(job.audience);
+  const provider = normalizeClipSource(job.clipSource);
   let t = 0;
 
   ctx.say('Räknar ut timing för varje scen…');
@@ -41,8 +57,8 @@ export async function run(job, ctx) {
       visual: scene.visual,
       onScreenText: scene.onScreenText || '',
       asset: {
-        type: VIDEO_PROVIDER === 'ai' ? 'ai-video' : 'code-animation',
-        source: VIDEO_PROVIDER === 'ai' ? 'AI-genererat klipp (fas 2)' : 'Egen animation i kod',
+        type: provider === 'runway' ? 'runway-ai-video' : 'code-animation',
+        source: provider === 'runway' ? 'Runway AI-klipp' : 'Egen animation i kod',
         license: 'egen',
       },
     };
@@ -54,17 +70,7 @@ export async function run(job, ctx) {
   ctx.say(job.audience === 'barn' ? 'Väljer en varm, lugn berättarröst…' : 'Väljer en tydlig berättarröst…');
   await sleep(1200);
 
-  let n = 0;
-  const srt = scenes
-    .flatMap((s) => {
-      const lines = chunk(s.narration);
-      const per = s.duration / lines.length;
-      return lines.map((line, k) => {
-        n += 1;
-        return `${n}\n${srtTime(s.start + k * per)} --> ${srtTime(s.start + (k + 1) * per)}\n${line}\n`;
-      });
-    })
-    .join('\n');
+  const { srt, count: n } = buildSrt(scenes);
 
   // Klipplista: varje scen delas i klipp på max 10 s med en färdig bildprompt
   const clips = scenes.flatMap((s) => {
@@ -75,11 +81,11 @@ export async function run(job, ctx) {
       start: Number((s.start + (k * s.duration) / parts).toFixed(2)),
       duration: Number((s.duration / parts).toFixed(2)),
       aspect,
-      provider: VIDEO_PROVIDER,
+      provider,
       prompt: `${s.visual}. ${style}${parts > 1 ? ` Del ${k + 1} av ${parts}, fortsätt rörelsen från förra klippet.` : ''}`,
     }));
   });
-  await writeFile(path.join(ctx.jobDir, 'clips.json'), JSON.stringify({ provider: VIDEO_PROVIDER, aspect, style, clips }, null, 2));
+  await writeFile(path.join(ctx.jobDir, 'clips.json'), JSON.stringify({ provider, aspect, style, clips }, null, 2));
 
   const voiceover = scenes.map((s) => `[Scen ${s.index}] ${s.narration}`).join('\n\n');
   const storyboard = { title: job.script.title, aspect, durationSec: t, scenes };
@@ -97,7 +103,73 @@ export async function run(job, ctx) {
     scenes,
     subtitleCount: n,
     clipCount: clips.length,
-    provider: VIDEO_PROVIDER,
+    provider,
     files: ['storyboard.json', 'clips.json', 'subtitles.srt', 'voiceover.txt'],
+  };
+}
+
+// ---------- Steg 1 i riktigt läge: röst med ElevenLabs ----------
+// Körs efter att QC har godkänt manuset, så att röst bara spelas in för manus som håller.
+const MP3_BITRATE = 128000; // output_format mp3_44100_128 är konstant bitrate → längd = bytes * 8 / bitrate
+
+export async function voice(job, ctx) {
+  const key = process.env.ELEVENLABS_API_KEY;
+  const kids = job.audience === 'barn';
+  // En röst per målgrupp och språk, t.ex. ELEVENLABS_VOICE_ID_KIDS_SV. Faller tillbaka på ELEVENLABS_VOICE_ID_KIDS.
+  const base = `ELEVENLABS_VOICE_ID_${kids ? 'KIDS' : 'ADULTS'}`;
+  const varName = `${base}_${job.language === 'en' ? 'EN' : 'SV'}`;
+  // Flera röster går att ange kommaseparerat. Varje serie får alltid samma röst (vald utifrån serienamnet).
+  const voices = (process.env[varName] || process.env[base] || '').split(',').map((v) => v.trim()).filter(Boolean);
+  if (!voices.length) throw new Error(`Saknar ${varName} – lägg in ett röst-ID från ElevenLabs`);
+  let hash = 0;
+  for (const ch of job.series.toLowerCase()) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  const voiceId = voices[hash % voices.length];
+  const model = process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2';
+  const maxChars = Number(process.env.ELEVENLABS_MAX_CHARS || 12000);
+  const src = job.video.scenes;
+  const chars = src.reduce((sum, s) => sum + s.narration.length, 0);
+  if (chars > maxChars) throw new Error(`Manuset har ${chars} tecken – max ${maxChars} per video (ELEVENLABS_MAX_CHARS)`);
+
+  ctx.say(`Spelar in rösten med ElevenLabs (${chars} tecken)…`);
+  const buffers = [];
+  const scenes = [];
+  let t = 0;
+  for (let i = 0; i < src.length; i++) {
+    const s = src[i];
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
+      method: 'POST',
+      headers: { 'xi-api-key': key, 'content-type': 'application/json', accept: 'audio/mpeg' },
+      body: JSON.stringify({
+        text: s.narration,
+        model_id: model,
+        // Grannmeningarna hjälper ElevenLabs att få en jämn ton genom hela videon
+        previous_text: src[i - 1]?.narration,
+        next_text: src[i + 1]?.narration,
+      }),
+    });
+    if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const duration = (buf.length * 8) / MP3_BITRATE;
+    buffers.push(buf);
+    scenes.push({ ...s, start: t, end: t + duration, duration });
+    t += duration;
+    if ((i + 1) % 5 === 0 && i + 1 < src.length) ctx.say(`Röst: ${i + 1} av ${src.length} scener klara…`);
+  }
+
+  await writeFile(path.join(ctx.jobDir, 'voice.mp3'), Buffer.concat(buffers));
+  const { srt, count } = buildSrt(scenes);
+  await writeFile(path.join(ctx.jobDir, 'subtitles.srt'), srt);
+  await writeFile(path.join(ctx.jobDir, 'storyboard.json'), JSON.stringify({ title: job.script.title, aspect: job.video.aspect, durationSec: t, scenes }, null, 2));
+
+  ctx.say(`Rösten är klar: ${Math.round(t)} s. Undertexterna följer nu den riktiga rösten.`);
+  return {
+    ...job.video,
+    scenes,
+    durationSec: Math.round(t),
+    subtitleCount: count,
+    voice: `ElevenLabs (${kids ? 'barnröst' : 'vuxenröst'}${voices.length > 1 ? ` ${voices.indexOf(voiceId) + 1} av ${voices.length}` : ''}, ${job.language === 'en' ? 'engelska' : 'svenska'})`,
+    audioFile: 'voice.mp3',
+    voiceChars: chars,
+    files: [...new Set([...(job.video.files || []), 'voice.mp3'])],
   };
 }
