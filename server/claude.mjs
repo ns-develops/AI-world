@@ -7,6 +7,8 @@ const RESULT_TOOL = {
 };
 
 async function callClaude(body) {
+  const t0 = Date.now();
+  console.log(`[claude] anrop startat (max_tokens ${body.max_tokens})`);
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -23,9 +25,12 @@ async function callClaude(body) {
   });
   if (!res.ok) {
     const text = await res.text();
+    console.log(`[claude] fel ${res.status} efter ${Math.round((Date.now() - t0) / 1000)} s`);
     throw new Error(`Claude API ${res.status}: ${text.slice(0, 300)}`);
   }
-  return res.json();
+  const data = await res.json();
+  console.log(`[claude] klart på ${Math.round((Date.now() - t0) / 1000)} s (${data.usage?.output_tokens ?? '?'} output-tokens, stop: ${data.stop_reason})`);
+  return data;
 }
 
 const textOf = (data) =>
