@@ -90,7 +90,7 @@ async function readUsage() {
 }
 async function addUsage(seconds) {
   const u = await readUsage();
-  u.seconds += seconds;
+  u.seconds = Math.max(0, u.seconds + seconds);
   await mkdir(config.outputDir, { recursive: true });
   await writeFile(usageFile(), JSON.stringify(u));
 }
@@ -122,31 +122,59 @@ export async function clips(job, ctx) {
   const orders = list.map((c) => ({ ...c, runwaySec: c.duration <= 5 ? 5 : 10 }));
   const seconds = orders.reduce((s, c) => s + c.runwaySec, 0);
 
+  const credits = seconds * CREDITS_PER_SEC + orders.length * IMAGE_CREDITS;
+  // Reserv: animationer i kod. Inget beställs hos Runway, så inget debiteras.
+  const fallback = (reason) => {
+    ctx.say(`${reason} Visar animation i stället – inga Runway-klipp beställdes, så inget debiterades.`);
+    return { ...job.video, runwayClips: [], runwayNote: `${reason} Animation visas i stället, inget debiterades.` };
+  };
+
   if (seconds > maxPerVideo()) {
-    throw new Error(`Videon behöver ${seconds} s Runway-klipp – max ${maxPerVideo()} s per video (RUNWAY_MAX_SECONDS_PER_VIDEO). Välj Animation i kod eller höj gränsen.`);
+    return fallback(`Videon behöver ${seconds} s Runway-klipp men max är ${maxPerVideo()} s per video (RUNWAY_MAX_SECONDS_PER_VIDEO).`);
   }
   const usage = await readUsage();
   if (usage.seconds + seconds > maxPerDay()) {
-    throw new Error(`Dagens Runway-gräns: ${usage.seconds} av ${maxPerDay()} s använda, videon behöver ${seconds} s (RUNWAY_MAX_SECONDS_PER_DAY).`);
+    return fallback(`Dagens Runway-gräns: ${usage.seconds} av ${maxPerDay()} s använda, videon behöver ${seconds} s.`);
   }
-  const credits = seconds * CREDITS_PER_SEC + orders.length * IMAGE_CREDITS;
+  // Kolla saldot hos Runway innan något beställs
+  try {
+    const org = await runway('/organization');
+    const balance = org.creditBalance ?? org.credits ?? org.balance;
+    if (typeof balance === 'number' && balance < credits + 10) {
+      return fallback(`Runway har för lite krediter (${balance} kvar, videon behöver ca ${credits}).`);
+    }
+  } catch (err) {
+    if (/Runway 40[13]/.test(err.message)) return fallback('Runway-nyckeln fungerar inte.');
+    // annars: saldot gick inte att läsa – fortsätt, Runway säger ifrån om krediterna inte räcker
+  }
+
   ctx.say(`Beställer ${orders.length} Runway-klipp (${seconds} s, ca ${credits} krediter ≈ ${(credits / 100).toFixed(2)} $)…`);
   await addUsage(seconds); // räknas direkt så att två avsnitt samtidigt inte kan gå över gränsen
 
-  const character = await seriesCharacter(job, videoRatio, ctx);
-  const reference =
-    character.length < 3_500_000 ? { uri: `data:image/png;base64,${character.toString('base64')}`, tag: 'robot' } : null;
+  let reference = null;
+  try {
+    const character = await seriesCharacter(job, videoRatio, ctx);
+    if (character.length < 3_500_000) reference = { uri: `data:image/png;base64,${character.toString('base64')}`, tag: 'robot' };
+  } catch (err) {
+    if (/credits|Runway 40[0-3]/i.test(err.message)) {
+      await addUsage(-seconds);
+      return fallback(`Runway kunde inte starta (${err.message.slice(0, 120)}).`);
+    }
+    ctx.say('Kunde inte skapa seriens robot – klippen görs utan referensbild.');
+  }
 
   const clipDir = path.join(job.dir, 'clips');
   await mkdir(clipDir, { recursive: true });
   const done = [];
   let next = 0;
   let finished = 0;
+  let stopError = null; // första felet: inga nya klipp startas efter det
   const broken = new Set(); // modeller som har strulat i det här avsnittet hoppas över för resten av klippen
 
   async function worker() {
-    while (next < orders.length) {
+    while (!stopError && next < orders.length) {
       const c = orders[next++];
+      try {
       // Startbild: först med seriens robot som referens, sedan enklare varianter om Runway strular
       const attempts = [
         ...(reference
@@ -182,11 +210,24 @@ export async function clips(job, ctx) {
       done.push({ id: c.id, scene: c.scene, start: c.start, duration: c.duration, file });
       finished += 1;
       ctx.say(`Runway: ${finished} av ${orders.length} klipp klara…`);
+      } catch (err) {
+        stopError ??= err;
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(PARALLEL, orders.length) }, worker));
+  // Klipp som aldrig blev av räknas inte mot dygnsgränsen
+  const used = done.reduce((sum, d) => sum + (orders.find((o) => o.id === d.id)?.runwaySec || 0), 0);
+  if (used < seconds) await addUsage(-(seconds - used));
 
   done.sort((a, b) => a.start - b.start);
+  if (stopError) {
+    console.error('[runway]', stopError);
+    if (!done.length) return fallback(`Runway misslyckades (${stopError.message.slice(0, 120)}).`);
+    const note = `${done.length} av ${orders.length} Runway-klipp blev klara innan Runway strulade (${stopError.message.slice(0, 100)}). Resten visas som animation – du betalar bara för de klara klippen.`;
+    ctx.say(note);
+    return { ...job.video, runwayClips: done, runwaySeconds: used, runwayCredits: used * CREDITS_PER_SEC + done.length * IMAGE_CREDITS, runwayNote: note };
+  }
   ctx.say('Alla Runway-klipp är klara. 🎬');
   return { ...job.video, runwayClips: done, runwaySeconds: seconds, runwayCredits: credits };
 }

@@ -290,7 +290,9 @@ function playWithClips(
     const ct = now();
     let ci = 0;
     while (ci < clips.length - 1 && ct >= clips[ci + 1].start) ci++;
-    if (ci !== current) {
+    // Saknas klipp för den här delen (Runway strulade) visas animationen i stället
+    const covered = ct >= clips[ci].start && ct < clips[ci].start + clips[ci].duration + 0.25;
+    if (covered && ci !== current) {
       current = ci;
       active = players.findIndex((p) => p.dataset.clip === String(ci));
       if (active < 0) {
@@ -305,7 +307,9 @@ function playWithClips(
     let si = 0;
     while (si < scenes.length - 1 && ct >= sceneStarts[si + 1]) si++;
     const lt = ct - sceneStarts[si];
-    r.drawVideo(players[active], si, lt, ended() ? 1 : Math.min(1, lt / Math.max(0.5, scenes[si].duration * 0.85)));
+    const reveal = ended() ? 1 : Math.min(1, lt / Math.max(0.5, scenes[si].duration * 0.85));
+    if (covered) r.drawVideo(players[active], si, lt, reveal);
+    else r.draw(si, ct, lt, reveal);
     if (ended()) r.end();
     raf = requestAnimationFrame(frame);
   };

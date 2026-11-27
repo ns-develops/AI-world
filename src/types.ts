@@ -35,6 +35,8 @@ export interface Job {
     /** Runway AI-klipp i spelordning (finns när avsnittet använder Runway) */
     runwayClips?: { id: string; scene: number; start: number; duration: number; file: string }[];
     runwayCredits?: number;
+    /** Förklaring om Runway inte kunde användas fullt ut */
+    runwayNote?: string;
     scenes: (Scene & { start?: number; duration: number; asset: { source: string } })[];
   } | null;
   qc: { passed: boolean; score: number; issues: string[]; checks: Record<string, Check> } | null;

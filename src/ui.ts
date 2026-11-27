@@ -324,7 +324,7 @@ export class UI {
             <canvas class="stage" id="stage" width="${job.video.aspect === '9:16' ? 270 : 640}" height="${job.video.aspect === '9:16' ? 480 : 360}"></canvas>
             <div class="controls"><button class="primary" id="play">▶ Spela upp förhandsvisning</button>
             <span>${job.video.durationSec} s · ${job.video.scenes.length} scener · röst: ${esc(job.video.voice)}</span></div>
-            <p class="hint">${job.video.audioFile ? 'Animerad förhandsvisning med den riktiga rösten från ElevenLabs.' : 'Animerad förhandsvisning, uppläst av webbläsarens röst.'}${job.clipSource === 'runway' ? (job.video.runwayClips?.length ? ` Bilden är ${job.video.runwayClips.length} Runway AI-klipp (ca ${job.video.runwayCredits} krediter).` : ' Runway-klipp saknas, så animationer visas i stället.') : ''} Färdig mp4-fil kommer i nästa steg.</p>
+            <p class="hint">${job.video.audioFile ? 'Animerad förhandsvisning med den riktiga rösten från ElevenLabs.' : 'Animerad förhandsvisning, uppläst av webbläsarens röst.'}${job.clipSource === 'runway' ? (job.video.runwayNote ? ` ${esc(job.video.runwayNote)}` : job.video.runwayClips?.length ? ` Bilden är ${job.video.runwayClips.length} Runway AI-klipp (ca ${job.video.runwayCredits} krediter).` : ' Runway-klipp saknas, så animationer visas i stället.') : ''} Färdig mp4-fil kommer i nästa steg.</p>
           </div>` : '<p class="hint">Agenterna jobbar på det här avsnittet…</p>'}
         ${qc ? `
           <h3>Quality Control ${qc.passed ? '✅' : '⚠️'} <small>${qc.score}/100</small></h3>
