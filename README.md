@@ -25,7 +25,7 @@ Research ──► Script ──► Video ──► Quality Control ──► CE
 ```bash
 cd ~/Desktop/AI-World
 npm install
-cp .env.example .env      # lägg in din ANTHROPIC_API_KEY och sätt MOCK_MODE=false
+# skapa en .env i projektroten och lägg in din ANTHROPIC_API_KEY, sätt MOCK_MODE=false
 npm run dev
 ```
 

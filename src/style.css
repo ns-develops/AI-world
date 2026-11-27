@@ -16,7 +16,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe6ff; }
 button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Toppen */
-.topbar { position: absolute; top: 16px; left: 16px; display: flex; gap: 10px; align-items: center; }
+.topbar { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; pointer-events: none; }
+.topbar > * { pointer-events: auto; }
+.access { margin-left: auto; order: 10; display: flex; gap: 6px; align-items: center; background: var(--bg); padding: 5px 5px 5px 12px; border-radius: 999px; box-shadow: 0 6px 20px #0002; position: relative; }
+.access[hidden], .lock-pill[hidden] { display: none; }
+.access input { border: 0; padding: 4px 0; width: 150px; background: transparent; font-size: 14px; }
+.access button { border: 0; background: #23263a; color: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+.access button:disabled { opacity: 0.6; }
+.access-error { position: absolute; top: calc(100% + 6px); right: 8px; color: #c0392b; font-size: 12px; background: var(--bg); padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+.access-error:empty { display: none; }
+.lock-pill { margin-left: auto; order: 10; cursor: pointer; color: #1f7a4d; }
 .brand { background: var(--bg); padding: 10px 16px; border-radius: 999px; box-shadow: 0 6px 20px #0002; font-size: 18px; }
 .brand span { color: var(--muted); font-size: 13px; margin-left: 8px; }
 .pill { border: 0; background: var(--bg); padding: 8px 14px; border-radius: 999px; font-size: 13px; box-shadow: 0 6px 20px #0001; }
@@ -117,6 +126,7 @@ details { margin-top: 12px; font-size: 13px; }
   .pill { padding: 6px 10px; font-size: 12px; }
   .nav-hint .desk { display: none; }
   .nav-hint .mob { display: inline; }
+  .access input { font-size: 16px; width: 120px; }
 
   .panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: auto; flex-direction: column; max-height: 58dvh; gap: 0; background: var(--bg); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px #0003; padding: 0 12px calc(10px + env(safe-area-inset-bottom)); }
   .tabs { display: flex; gap: 4px; padding: 10px 0 6px; border-bottom: 1px solid var(--line); }

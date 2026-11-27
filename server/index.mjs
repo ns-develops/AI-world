@@ -6,6 +6,45 @@ import path from 'node:path';
 import { bus } from './bus.mjs';
 import { config } from './config.mjs';
 import { approve, createJob, getJob, getState, requestChanges } from './orchestrator.mjs';
+import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
+
+// Bara dessa webbadresser (t.ex. din Vercel-sida) får prata med servern från en webbläsare
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+// Tak för antal produktioner per dygn, så att krediterna aldrig kan dra iväg
+const DAILY_JOB_LIMIT = Number(process.env.DAILY_JOB_LIMIT || 20);
+let quotaDay = '';
+let quotaUsed = 0;
+function takeQuota() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== quotaDay) {
+    quotaDay = today;
+    quotaUsed = 0;
+  }
+  if (quotaUsed >= DAILY_JOB_LIMIT) {
+    const err = new Error(`Dagens gräns på ${DAILY_JOB_LIMIT} produktioner är nådd. Försök igen i morgon.`);
+    err.status = 429;
+    throw err;
+  }
+  quotaUsed += 1;
+}
+const refundQuota = () => (quotaUsed = Math.max(0, quotaUsed - 1));
+
+function applyCors(req, res) {
+  const origin = req.headers.origin;
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  }
+  // En okänd webbsida får inte använda servern när den är låst
+  return !origin || !locked || ALLOWED_ORIGINS.includes(origin) || origin === `http://${req.headers.host}` || origin === `https://${req.headers.host}`;
+}
 
 const clients = new Set();
 bus.on('event', (event) => {
@@ -47,6 +86,21 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   try {
+    const originOk = applyCors(req, res);
+    if (p.startsWith('/api/')) {
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        return res.end();
+      }
+      if (req.method === 'GET' && p === '/api/config') return json(res, 200, { locked });
+      if (!originOk) return json(res, 403, { error: 'Otillåten webbadress' });
+      if (req.method === 'POST' && p === '/api/unlock') {
+        const body = await readBody(req);
+        return json(res, 200, unlock(body.code, clientIp(req)));
+      }
+      if (!isAuthorized(req, url)) return json(res, 401, { error: 'Ogiltig eller utgången inloggning' });
+    }
+
     if (req.method === 'GET' && p === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
       res.write(`data: ${JSON.stringify({ type: 'hello', state: getState() })}\n\n`);
@@ -59,12 +113,28 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && p === '/api/state') return json(res, 200, getState());
-    if (req.method === 'POST' && p === '/api/jobs') return json(res, 201, createJob(await readBody(req)));
+    if (req.method === 'POST' && p === '/api/jobs') {
+      const body = await readBody(req);
+      takeQuota();
+      try {
+        return json(res, 201, createJob(body));
+      } catch (err) {
+        refundQuota();
+        throw err;
+      }
+    }
 
     let m = p.match(/^\/api\/jobs\/([\w-]+)\/(approve|changes)$/);
     if (req.method === 'POST' && m) {
       const body = await readBody(req);
-      return json(res, 200, m[2] === 'approve' ? approve(m[1]) : requestChanges(m[1], body.feedback));
+      if (m[2] === 'approve') return json(res, 200, approve(m[1]));
+      takeQuota();
+      try {
+        return json(res, 200, requestChanges(m[1], body.feedback));
+      } catch (err) {
+        refundQuota();
+        throw err;
+      }
     }
 
     m = p.match(/^\/api\/jobs\/([\w-]+)\/files\/([\w.-]+)$/);
@@ -88,12 +158,12 @@ const server = http.createServer(async (req, res) => {
     }
     json(res, 404, { error: 'Hittades inte' });
   } catch (err) {
-    json(res, 400, { error: err.message });
+    json(res, err.status || 400, { error: err.message });
   }
 });
 
 server.listen(config.port, () => {
-  const mode = config.useClaude ? `Claude API (${config.model})` : 'mock-läge';
+  const mode = `${config.useClaude ? `Claude API (${config.model})` : 'mock-läge'}${locked ? ', låst med åtkomstkoder' : ', OLÅST (bara för lokal utveckling)'}`;
   console.log(`🌍 AI-World-servern körs på http://localhost:${config.port} – ${mode}`);
   console.log(`   Projektmapp: ${ROOT}`);
 });

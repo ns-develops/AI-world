@@ -39,4 +39,4 @@ void api.connect(
     }
   },
   (online) => !online && ui.setConnection(false),
-);
+).then(() => ui.renderAccess());

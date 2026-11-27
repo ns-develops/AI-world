@@ -3,14 +3,62 @@ import type { Job, ServerEvent } from './types';
 
 type JobInput = { series: string; audience: string; topic: string; language: string; format: string };
 
-let demo: DemoEngine | null = null;
+/** Backend-adress. Tom = samma server (lokalt via Vites proxy). På Vercel pekar den på Railway. */
+const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const TOKEN_KEY = 'aiw_token';
 
-async function post<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Något gick fel');
-  return data as T;
+const storage = {
+  get: () => {
+    try {
+      return sessionStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set: (v: string) => {
+    try {
+      sessionStorage.setItem(TOKEN_KEY, v);
+    } catch {
+      /* privat läge – inloggningen gäller bara tills sidan laddas om */
+    }
+  },
+  clear: () => {
+    try {
+      sessionStorage.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignorera */
+    }
+  },
+};
+
+let demo: DemoEngine | null = null;
+let token: string | null = storage.get();
+
+/** Läget som UI:t visar: kan man låsa upp, och är man inloggad? */
+export const access = { canUnlock: false, unlocked: false };
+
+const authHeaders = (): Record<string, string> => (token ? { authorization: `Bearer ${token}` } : {});
+const forceDemo = () => new URLSearchParams(location.search).has('demo');
+
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 20000): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(BASE + path, { ...init, signal: ctrl.signal, headers: { ...(init.headers || {}), ...authHeaders() } });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && token && path !== '/api/unlock') api.lock();
+    if (!res.ok) throw new Error(data.error || 'Något gick fel');
+    return data as T;
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw new Error('Servern svarar inte just nu. Försök igen om en stund.');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
+
+const post = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 const runDemo = <T>(fn: (d: DemoEngine) => T): Promise<T> => {
   try {
@@ -20,15 +68,20 @@ const runDemo = <T>(fn: (d: DemoEngine) => T): Promise<T> => {
   }
 };
 
-/** Finns backend-servern? På Vercel (eller utan `npm run server`) svarar den inte → demoläge. */
-async function backendAvailable() {
-  if (new URLSearchParams(location.search).has('demo')) return false;
+async function getConfig(): Promise<{ locked: boolean } | null> {
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 2500);
-    const res = await fetch('/api/state', { signal: ctrl.signal });
-    clearTimeout(timer);
-    return res.ok && (res.headers.get('content-type') || '').includes('application/json');
+    const res = await fetch(BASE + '/api/config', { signal: AbortSignal.timeout(4000) });
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function tokenValid() {
+  try {
+    const res = await fetch(BASE + '/api/state', { headers: authHeaders(), signal: AbortSignal.timeout(20000) });
+    return res.ok;
   } catch {
     return false;
   }
@@ -39,18 +92,65 @@ export const api = {
   approve: (id: string) => (demo ? runDemo((d) => d.approve(id)) : post<Job>(`/api/jobs/${id}/approve`, {})),
   requestChanges: (id: string, feedback: string) =>
     demo ? runDemo((d) => d.requestChanges(id, feedback)) : post<Job>(`/api/jobs/${id}/changes`, { feedback }),
-  fileUrl: (id: string, name: string) => (demo ? demo.fileUrl(id, name) : `/api/jobs/${id}/files/${name}`),
+  fileUrl: (id: string, name: string) =>
+    demo ? demo.fileUrl(id, name) : `${BASE}/api/jobs/${id}/files/${name}${token ? `?token=${encodeURIComponent(token)}` : ''}`,
+
+  /** Skickar koden till servern. Rätt kod ger en tillfällig inloggning och sidan laddas om i riktigt läge. */
+  async unlock(code: string) {
+    const res = await post<{ token: string }>('/api/unlock', { code });
+    storage.set(res.token);
+    location.reload();
+  },
+
+  lock() {
+    storage.clear();
+    token = null;
+    location.reload();
+  },
 
   async connect(onEvent: (e: ServerEvent) => void, onStatus: (online: boolean) => void) {
-    if (!(await backendAvailable())) {
+    const startDemo = () => {
       demo = new DemoEngine(onEvent);
       onStatus(true);
       demo.start();
-      return;
+    };
+    const openStream = () => {
+      const es = new EventSource(`${BASE}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+      es.onopen = () => onStatus(true);
+      es.onmessage = (m) => onEvent(JSON.parse(m.data) as ServerEvent);
+      let checking = false;
+      es.onerror = async () => {
+        onStatus(false);
+        if (checking || !token) return;
+        checking = true;
+        if (!(await tokenValid())) api.lock(); // utgången inloggning → tillbaka till demoläge
+        checking = false;
+      };
+    };
+
+    if (forceDemo()) return startDemo();
+
+    // 1) Redan inloggad med kod
+    if (token) {
+      if (await tokenValid()) {
+        access.canUnlock = true;
+        access.unlocked = true;
+        return openStream();
+      }
+      storage.clear();
+      token = null;
     }
-    const es = new EventSource('/api/events');
-    es.onopen = () => onStatus(true);
-    es.onerror = () => onStatus(false);
-    es.onmessage = (m) => onEvent(JSON.parse(m.data) as ServerEvent);
+
+    // 2) Lokalt: servern körs utan koder → riktigt läge direkt
+    if (!BASE) {
+      const cfg = await getConfig();
+      if (cfg && !cfg.locked) return openStream();
+      if (cfg?.locked) access.canUnlock = true;
+    } else {
+      access.canUnlock = true; // Vercel: backend på Railway finns, visa kodfältet
+    }
+
+    // 3) Alla andra ser demoläget
+    startDemo();
   },
 };

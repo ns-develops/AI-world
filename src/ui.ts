@@ -1,5 +1,5 @@
 import { AGENTS, STATUS_LABEL } from './agents';
-import { api } from './api';
+import { access, api } from './api';
 import { drawPoster, playScenes } from './scenes';
 import type { AgentId, Job, State } from './types';
 
@@ -26,6 +26,12 @@ export class UI {
         <div class="brand">🌍 <b>AI-World</b></div>
         <div class="pill" id="mode">ansluter…</div>
         <button class="pill approve-pill" id="pending" hidden>👑 <span></span> väntar på dig</button>
+        <form class="access" id="access" hidden autocomplete="off">
+          <input type="password" name="code" placeholder="Åtkomstkod" aria-label="Åtkomstkod" autocomplete="off" />
+          <button type="submit">Lås upp</button>
+          <span class="access-error" id="access-error"></span>
+        </form>
+        <button class="pill lock-pill" id="lock" hidden>🔓 Riktigt läge · Lås</button>
         <div class="pill nav-hint"><span class="desk">Pilar/WASD: flytta · Dra: snurra · Scroll: zooma</span><span class="mob">1 finger: flytta · 2 fingrar: zooma/snurra</span></div>
       </header>
       <aside class="panel" id="panel" data-tab="new">
@@ -108,6 +114,39 @@ export class UI {
       if (e.target === this.els.modal) this.closeModal();
     });
     window.addEventListener('keydown', (e) => e.key === 'Escape' && this.closeModal());
+
+    // Åtkomstkod för riktiga API-läget (kontrolleras på servern, aldrig här)
+    const accessForm = root.querySelector<HTMLFormElement>('#access')!;
+    const accessError = root.querySelector<HTMLElement>('#access-error')!;
+    this.els.access = accessForm;
+    this.els.lock = root.querySelector<HTMLElement>('#lock')!;
+    accessForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = accessForm.elements.namedItem('code') as HTMLInputElement;
+      const button = accessForm.querySelector('button')!;
+      accessError.textContent = '';
+      if (!input.value.trim()) {
+        accessError.textContent = 'Skriv en kod';
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Kollar…';
+      try {
+        await api.unlock(input.value.trim());
+      } catch (err) {
+        accessError.textContent = (err as Error).message;
+        input.value = '';
+        button.disabled = false;
+        button.textContent = 'Lås upp';
+      }
+    });
+    accessForm.querySelector('input')!.addEventListener('input', () => (accessError.textContent = ''));
+    this.els.lock.addEventListener('click', () => api.lock());
+  }
+
+  renderAccess() {
+    this.els.access.hidden = !(access.canUnlock && !access.unlocked);
+    this.els.lock.hidden = !access.unlocked;
   }
 
   setConnection(online: boolean, state?: State) {
