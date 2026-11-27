@@ -2,6 +2,17 @@ import { askClaudeJson } from '../claude.mjs';
 import { config } from '../config.mjs';
 import { audienceGuide, formatGuide, LANG, normalizeFormat, sleep, styleGuide } from './shared.mjs';
 
+// Ordbudget så att videon håller längden: barn läses i ca 2,1 ord/s, vuxna i ca 2,6 ord/s (samma tempo som Video Agent räknar med)
+function wordBudget(job) {
+  const kids = job.audience === 'barn';
+  const f = normalizeFormat(job.format);
+  const maxSec = { short: 52, '5min': 290, '10min': 580 }[f];
+  const minSec = { short: 30, '5min': 200, '10min': 450 }[f];
+  const wps = kids ? 2.1 : 2.6;
+  const perScene = kids ? 18 : 30;
+  return `ORDBUDGET (viktigt): all berättartext tillsammans ska vara ${Math.round(minSec * wps)}–${Math.round(maxSec * wps)} ord, och varje scens narration max ${perScene} ord. Räkna orden innan du svarar.`;
+}
+
 export async function run(job, ctx) {
   const prevQc = job.qc || (job.ceoFeedback ? job.qcForRewrite : null);
   const feedback = [
@@ -22,6 +33,7 @@ export async function run(job, ctx) {
         `Serie: "${job.series}". Avsnittets ämne: ${job.research.topic}. Vinkel: ${job.research.angle}.`,
         audienceGuide(job.audience),
         formatGuide(job.format),
+        wordBudget(job),
         `Bildstil för alla scener: ${styleGuide(job.audience)}`,
         `Skriv allt på ${LANG[job.language]}.`,
         'Fakta du får använda (hitta inte på nya):',

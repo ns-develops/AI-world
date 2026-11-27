@@ -118,8 +118,8 @@ export async function clips(job, ctx) {
   const list = JSON.parse(await readFile(path.join(job.dir, 'clips.json'), 'utf8')).clips;
   const portrait = job.video.aspect === '9:16';
   const videoRatio = portrait ? '720:1280' : '1280:720';
-  // Runway gör klipp på 5 eller 10 sekunder; klippet spelas sedan så länge rösten för den delen varar
-  const orders = list.map((c) => ({ ...c, runwaySec: c.duration <= 5 ? 5 : 10 }));
+  // Beställ så många hela sekunder som scenen behöver (2–10 s). Godtar inte Runway längden används 5 eller 10 s.
+  const orders = list.map((c) => ({ ...c, runwaySec: Math.min(10, Math.max(2, Math.ceil(c.duration))) }));
   const seconds = orders.reduce((s, c) => s + c.runwaySec, 0);
 
   const credits = seconds * CREDITS_PER_SEC + orders.length * IMAGE_CREDITS;
@@ -198,13 +198,24 @@ export async function clips(job, ctx) {
         }
       }
       if (!imageUrl) throw lastErr;
-      const videoUrl = await withRetry(() => runTask('/image_to_video', {
+      const videoBody = (duration) => ({
         model: 'gen4_turbo',
         promptImage: imageUrl,
         promptText: `${c.prompt} Smooth gentle camera motion, the robot moves naturally.`.slice(0, 1000),
         ratio: videoRatio,
-        duration: c.runwaySec,
-      }));
+        duration,
+      });
+      let videoUrl;
+      try {
+        videoUrl = await withRetry(() => runTask('/image_to_video', videoBody(c.runwaySec)));
+      } catch (err) {
+        // Runway godtog inte längden → avrunda till 5 eller 10 s (kostar lite mer, men fungerar)
+        if (!/Runway 400/.test(err.message) || !/duration/i.test(err.message) || [5, 10].includes(c.runwaySec)) throw err;
+        const fallbackSec = c.runwaySec <= 5 ? 5 : 10;
+        await addUsage(fallbackSec - c.runwaySec);
+        c.runwaySec = fallbackSec;
+        videoUrl = await withRetry(() => runTask('/image_to_video', videoBody(fallbackSec)));
+      }
       const file = `${c.id}.mp4`;
       await download(videoUrl, path.join(clipDir, file));
       done.push({ id: c.id, scene: c.scene, start: c.start, duration: c.duration, file });
