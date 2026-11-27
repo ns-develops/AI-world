@@ -32,6 +32,14 @@ const storage = {
 };
 
 let demo: DemoEngine | null = null;
+
+/** AbortSignal.timeout finns inte i äldre Safari på iPhone */
+function timeoutSignal(ms: number) {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const ctrl = new AbortController();
+  setTimeout(() => ctrl.abort(), ms);
+  return ctrl.signal;
+}
 let token: string | null = storage.get();
 
 /** Läget som UI:t visar: kan man låsa upp, och är man inloggad? */
@@ -70,7 +78,7 @@ const runDemo = <T>(fn: (d: DemoEngine) => T): Promise<T> => {
 
 async function getConfig(): Promise<{ locked: boolean } | null> {
   try {
-    const res = await fetch(BASE + '/api/config', { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(BASE + '/api/config', { signal: timeoutSignal(4000) });
     if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) return null;
     return await res.json();
   } catch {
@@ -80,7 +88,7 @@ async function getConfig(): Promise<{ locked: boolean } | null> {
 
 async function tokenValid() {
   try {
-    const res = await fetch(BASE + '/api/state', { headers: authHeaders(), signal: AbortSignal.timeout(20000) });
+    const res = await fetch(BASE + '/api/state', { headers: authHeaders(), signal: timeoutSignal(20000) });
     return res.ok;
   } catch {
     return false;

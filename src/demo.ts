@@ -211,7 +211,7 @@ export class DemoEngine {
 
   private pub(job: DemoJob): Job {
     const { files, previousTitles, ...rest } = job;
-    return structuredClone(rest);
+    return typeof structuredClone === 'function' ? structuredClone(rest) : JSON.parse(JSON.stringify(rest));
   }
 
   private awaiting(id: string) {

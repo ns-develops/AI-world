@@ -135,7 +135,11 @@ details { margin-top: 12px; font-size: 13px; }
   .pill { padding: 6px 10px; font-size: 12px; }
   .nav-hint .desk { display: none; }
   .nav-hint .mob { display: inline; }
-  .access input { font-size: 16px; width: 120px; }
+  .access { order: -1; flex: 1 1 100%; margin-left: 0; padding: 4px 4px 4px 12px; }
+  .access input { font-size: 16px; width: auto; flex: 1; min-width: 0; }
+  .access-error { top: calc(100% + 4px); left: 12px; right: auto; }
+  .lock-pill { order: -1; margin-left: 0; }
+  .nav-hint { display: none; }
 
   .panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: auto; flex-direction: column; max-height: 58dvh; gap: 0; background: var(--bg); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px #0003; padding: 0 12px calc(10px + env(safe-area-inset-bottom)); }
   .tabs { display: flex; gap: 4px; padding: 10px 0 6px; border-bottom: 1px solid var(--line); }
