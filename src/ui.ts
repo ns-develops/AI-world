@@ -48,7 +48,7 @@ export class UI {
           <button type="submit">Lås upp</button>
           <span class="access-error" id="access-error"></span>
         </form>
-        <button class="pill lock-pill" id="lock" hidden>🔓 Riktigt läge · Lås</button>
+        <button class="pill lock-pill" id="lock" hidden>🔓 Live · Lås</button>
         <button class="pill yt-pill" id="yt" hidden></button>
         <div class="pill nav-hint"><span class="desk">Pilar/WASD: flytta · Dra: snurra · Scroll: zooma</span><span class="mob">1 finger: flytta · 2 fingrar: zooma/snurra</span></div>
       </header>
@@ -439,7 +439,7 @@ export class UI {
           <ol class="scenes">${s.scenes
             .map(
               (sc) => `<li>${sc.lines?.length ? sc.lines.map((l) => `<p><b>${esc(l.speaker)}:</b> ${esc(l.text)}</p>`).join('') : `<p>${esc(sc.narration)}</p>`}
-              <small>${sc.characters?.length ? `👥 ${esc(sc.characters.join(', '))} · ` : ''}🎨 ${esc(sc.visual)}</small></li>`,
+              <small>${sc.characters?.length ? `👥 ${esc(sc.characters.join(', '))} · ` : ''}${esc(sc.visual)}</small></li>`,
             )
             .join('')}</ol>
           <p class="hint">Outro: ${esc(s.outro)}</p>` : ''}
