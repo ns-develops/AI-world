@@ -855,6 +855,8 @@ interface PlayOpts {
   /** Hämta klippen med CORS – krävs för att canvasen ska kunna spelas in */
   crossOrigin?: boolean;
   onEnded?: () => void;
+  /** Anropas precis innan ljudet startar (inspelningen startar då, så att videon inte börjar svart) */
+  onStart?: () => void;
 }
 
 export function playScenes(
@@ -913,7 +915,9 @@ export function recordScenes(
     holder.remove();
   };
   let cancelled = false;
+  let rejectDone: (err: Error) => void = () => {};
   const done = new Promise<Blob>((resolve, reject) => {
+    rejectDone = reject;
     rec.onstop = () => {
       cleanup();
       if (cancelled) reject(new Error('Inspelningen avbröts'));
@@ -924,10 +928,13 @@ export function recordScenes(
       reject(new Error('Inspelningen misslyckades'));
     };
   });
-  rec.start(1000);
   player = playScenes(canvas, job, audioUrl, clipUrl, {
     audio,
     crossOrigin: true,
+    // Inspelningen startar först när första bilden finns och ljudet börjar – annars blir början svart
+    onStart: () => {
+      if (rec.state === 'inactive' && !cancelled) rec.start(1000);
+    },
     onEnded: () => setTimeout(() => rec.state !== 'inactive' && rec.stop(), 700),
   });
   return {
@@ -935,6 +942,11 @@ export function recordScenes(
     cancel() {
       cancelled = true;
       if (rec.state !== 'inactive') rec.stop();
+      else {
+        // Avbrutet innan inspelningen hann börja
+        cleanup();
+        rejectDone(new Error('Inspelningen avbröts'));
+      }
     },
   };
 }
@@ -1006,7 +1018,9 @@ function playWithClips(
     while (si < scenes.length - 1 && ct >= sceneStarts[si + 1]) si++;
     const lt = ct - sceneStarts[si];
     const reveal = ended() ? 1 : Math.min(1, lt / Math.max(0.5, scenes[si].duration * 0.85));
-    if (covered) r.drawVideo(players[active], si, lt, reveal);
+    // Är klippet inte inläst än visas animationen i stället för en svart bild
+    const ready = players[active].readyState >= 2 && players[active].videoWidth > 0;
+    if (covered && ready) r.drawVideo(players[active], si, lt, reveal);
     else r.draw(si, ct, lt, reveal);
     if (ended()) {
       r.end();
@@ -1017,7 +1031,22 @@ function playWithClips(
     }
     raf = requestAnimationFrame(frame);
   };
-  void audio?.play().catch(() => {});
+  r.draw(0, 0, 0, 0); // visa animationen direkt medan första klippet laddas
+  // Vänta (max 5 s) tills första klippet går att visa innan ljudet startar
+  const first = players[0];
+  const start = () => {
+    if (stopped || started) return;
+    started = true;
+    opts.onStart?.();
+    void audio?.play().catch(() => {});
+  };
+  let started = false;
+  if (first.readyState >= 2) start();
+  else {
+    first.addEventListener('loadeddata', start, { once: true });
+    first.addEventListener('error', start, { once: true });
+    setTimeout(start, 5000);
+  }
   raf = requestAnimationFrame(frame);
   return {
     stop() {
@@ -1061,6 +1090,8 @@ function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string, op
     }
     raf = requestAnimationFrame(frame);
   };
+  r.draw(0, 0, 0, 0); // första bilden finns innan inspelning och ljud startar
+  opts.onStart?.();
   void audio.play().catch(() => r.end());
   raf = requestAnimationFrame(frame);
   return {
