@@ -857,6 +857,9 @@ interface PlayOpts {
   onEnded?: () => void;
   /** Anropas precis innan ljudet startar (inspelningen startar då, så att videon inte börjar svart) */
   onStart?: () => void;
+  /** Egen bildtakt (vid inspelning), så att videon inte fryser om fliken hamnar i bakgrunden */
+  nextFrame?: (cb: () => void) => number;
+  cancelFrame?: (id: number) => void;
 }
 
 export function playScenes(
@@ -870,6 +873,40 @@ export function playScenes(
   if (clips?.length && clipUrl) return playWithClips(canvas, job, clips, clipUrl, audioUrl, opts);
   if (audioUrl) return playWithAudio(canvas, job, audioUrl, opts);
   return playWithSpeech(canvas, job);
+}
+
+/** Tickar ~fps gånger per sekund även när fliken ligger i bakgrunden (faller tillbaka på setInterval). */
+function workerTicker(fps: number) {
+  const waiting = new Map<number, () => void>();
+  let id = 0;
+  const tick = () => {
+    const cbs = [...waiting.values()];
+    waiting.clear();
+    cbs.forEach((cb) => cb());
+  };
+  let worker: Worker | null = null;
+  let url = '';
+  let interval = 0;
+  try {
+    url = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${Math.round(1000 / fps)});`], { type: 'text/javascript' }));
+    worker = new Worker(url);
+    worker.onmessage = tick;
+  } catch {
+    interval = window.setInterval(tick, Math.round(1000 / fps));
+  }
+  return {
+    next: (cb: () => void) => {
+      waiting.set(++id, cb);
+      return id;
+    },
+    cancel: (n: number) => void waiting.delete(n),
+    stop: () => {
+      worker?.terminate();
+      if (url) URL.revokeObjectURL(url);
+      clearInterval(interval);
+      waiting.clear();
+    },
+  };
 }
 
 /**
@@ -907,10 +944,14 @@ export function recordScenes(
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 
   let player: { stop: () => void } | null = null;
+  // Bildtakt från en Web Worker: requestAnimationFrame stannar när fliken inte syns,
+  // och då fryser bilden i videofilen medan ljudet fortsätter. En worker fortsätter ticka.
+  const ticker = workerTicker(30);
   const timer = setInterval(() => audio.duration && onProgress(Math.min(1, audio.currentTime / audio.duration)), 500);
   const cleanup = () => {
     clearInterval(timer);
     player?.stop();
+    ticker.stop();
     void actx.close();
     holder.remove();
   };
@@ -931,6 +972,8 @@ export function recordScenes(
   player = playScenes(canvas, job, audioUrl, clipUrl, {
     audio,
     crossOrigin: true,
+    nextFrame: ticker.next,
+    cancelFrame: ticker.cancel,
     // Inspelningen startar först när första bilden finns och ljudet börjar – annars blir början svart
     onStart: () => {
       if (rec.state === 'inactive' && !cancelled) rec.start(1000);
@@ -961,6 +1004,8 @@ function playWithClips(
   opts: PlayOpts = {},
 ) {
   const r = createRenderer(canvas, job);
+  const nextFrame = opts.nextFrame ?? ((cb: () => void) => requestAnimationFrame(cb));
+  const cancelFrame = opts.cancelFrame ?? ((id: number) => cancelAnimationFrame(id));
   const scenes = job.video!.scenes;
   const sceneStarts = scenes.map((sc, i) => sc.start ?? scenes.slice(0, i).reduce((s, x) => s + x.duration, 0));
   const total = sceneStarts[scenes.length - 1] + scenes[scenes.length - 1].duration;
@@ -1018,6 +1063,8 @@ function playWithClips(
     while (si < scenes.length - 1 && ct >= sceneStarts[si + 1]) si++;
     const lt = ct - sceneStarts[si];
     const reveal = ended() ? 1 : Math.min(1, lt / Math.max(0.5, scenes[si].duration * 0.85));
+    // Har webbläsaren pausat klippet (t.ex. när fliken låg i bakgrunden) startas det igen
+    if (covered && players[active].paused && !players[active].ended) void players[active].play().catch(() => {});
     // Är klippet inte inläst än visas animationen i stället för en svart bild
     const ready = players[active].readyState >= 2 && players[active].videoWidth > 0;
     if (covered && ready) r.drawVideo(players[active], si, lt, reveal);
@@ -1029,7 +1076,7 @@ function playWithClips(
         opts.onEnded?.();
       }
     }
-    raf = requestAnimationFrame(frame);
+    raf = nextFrame(frame);
   };
   r.draw(0, 0, 0, 0); // visa animationen direkt medan första klippet laddas
   // Vänta (max 5 s) tills första klippet går att visa innan ljudet startar
@@ -1047,11 +1094,11 @@ function playWithClips(
     first.addEventListener('error', start, { once: true });
     setTimeout(start, 5000);
   }
-  raf = requestAnimationFrame(frame);
+  raf = nextFrame(frame);
   return {
     stop() {
       stopped = true;
-      cancelAnimationFrame(raf);
+      cancelFrame(raf);
       audio?.pause();
       players.forEach((p) => {
         p.pause();
@@ -1063,6 +1110,8 @@ function playWithClips(
 
 function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string, opts: PlayOpts = {}) {
   const r = createRenderer(canvas, job);
+  const nextFrame = opts.nextFrame ?? ((cb: () => void) => requestAnimationFrame(cb));
+  const cancelFrame = opts.cancelFrame ?? ((id: number) => cancelAnimationFrame(id));
   const scenes = job.video!.scenes;
   const starts: number[] = [];
   let acc = 0;
@@ -1088,16 +1137,16 @@ function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string, op
         opts.onEnded?.();
       }
     }
-    raf = requestAnimationFrame(frame);
+    raf = nextFrame(frame);
   };
   r.draw(0, 0, 0, 0); // första bilden finns innan inspelning och ljud startar
   opts.onStart?.();
   void audio.play().catch(() => r.end());
-  raf = requestAnimationFrame(frame);
+  raf = nextFrame(frame);
   return {
     stop() {
       stopped = true;
-      cancelAnimationFrame(raf);
+      cancelFrame(raf);
       audio.pause();
     },
   };
