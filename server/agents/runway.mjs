@@ -16,7 +16,7 @@ const TASK_TIMEOUT_MS = 10 * 60 * 1000;
 const PARALLEL = 2;
 
 const maxPerVideo = () => Number(process.env.RUNWAY_MAX_SECONDS_PER_VIDEO || 60);
-const maxPerDay = () => Number(process.env.RUNWAY_MAX_SECONDS_PER_DAY || 120);
+const maxPerDay = () => Number(process.env.RUNWAY_MAX_SECONDS_PER_DAY || 240);
 
 async function runway(pathname, body) {
   const res = await fetch(`${API}${pathname}`, {
