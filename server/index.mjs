@@ -229,5 +229,10 @@ server.listen(config.port, HOST, () => {
   console.log(`🌍 AI-World-servern körs på http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${config.port} – ${mode}`);
   console.log(`   Projektmapp: ${ROOT}`);
   console.log(`   Avsnitt sparas i: ${config.outputDir} (${loaded} inlästa)`);
+  const vol = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+  if (process.env.RAILWAY_ENVIRONMENT && !vol)
+    console.warn('   ⚠️  Ingen Railway Volume kopplad – avsnitt och YouTube-koppling raderas vid nästa deploy. Lägg till en Volume (t.ex. /data).');
+  else if (vol && !config.outputDir.startsWith(path.resolve(vol)))
+    console.warn(`   ⚠️  DATA_DIR (${config.outputDir}) ligger inte på din Volume (${vol}) – avsnitten sparas inte permanent. Sätt DATA_DIR=${vol} eller ta bort DATA_DIR.`);
   if (youtube.configured()) console.log(`   YouTube: inställt – omdirigerings-adress för Google: ${youtube.redirectUri()}`);
 });

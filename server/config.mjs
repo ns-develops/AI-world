@@ -14,7 +14,8 @@ export const config = {
   useVoice: Boolean(process.env.ELEVENLABS_API_KEY) && process.env.MOCK_MODE !== 'true',
   // Runway AI-klipp för avsnitt där man valt "Runway AI-klipp" (kräver nyckel och MOCK_MODE=false)
   useRunway: Boolean(process.env.RUNWAY_API_KEY) && process.env.MOCK_MODE !== 'true',
-  // Var avsnitten sparas. På Railway: koppla en Volume och sätt DATA_DIR till dess sökväg (t.ex. /data).
-  outputDir: process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'output'),
+  // Var avsnitten sparas. På Railway: koppla en Volume – då används den automatiskt
+  // (Railway sätter RAILWAY_VOLUME_MOUNT_PATH). DATA_DIR går före om den är satt.
+  outputDir: path.resolve(process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(ROOT, 'output')),
   distDir: path.join(ROOT, 'dist'),
 };
