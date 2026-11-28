@@ -88,7 +88,7 @@ export class UI {
             <label class="real-only" hidden>Bild
               <select name="clipSource">
                 <option value="animation">Animation i kod</option>
-                <option value="runway">Runway AI-klipp</option>
+                <option value="runway">AI-klipp</option>
               </select>
             </label>
             <label>Ämne <small>(valfritt – annars hittar Research Agent ett)</small>
