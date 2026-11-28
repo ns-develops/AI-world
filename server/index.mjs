@@ -1,6 +1,7 @@
 import { ROOT } from './loadEnv.mjs';
 import http from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { cleanMp3 } from './mp3.mjs';
 import { createReadStream } from 'node:fs';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -187,6 +188,12 @@ const server = http.createServer(async (req, res) => {
       const type = JOB_FILES[m[2]];
       const file = job && type ? path.join(job.dir, m[2]) : null;
       if (!file || !existsSync(file)) return json(res, 404, { error: 'Filen finns inte än' });
+      if (m[2] === 'voice.mp3' && !job.voiceCleaned) {
+        // Äldre röstfiler: ta bort rubrikerna som fick uppspelningen att sluta efter första scenen
+        const { buffer } = cleanMp3(await readFile(file));
+        if (buffer.length) await writeFile(file, buffer);
+        job.voiceCleaned = true;
+      }
       const { size } = await stat(file);
       const download = m[2].startsWith('video.') ? { 'content-disposition': `attachment; filename="${m[1]}-${m[2]}"` } : {};
       res.writeHead(200, { 'content-type': type, 'content-length': size, ...download });

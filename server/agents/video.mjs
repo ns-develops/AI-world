@@ -3,6 +3,7 @@
 // eller för AI-videoklipp (t.ex. Runway) i fas 2. Fas 2: ElevenLabs-röst + FFmpeg-rendering.
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { cleanMp3 } from '../mp3.mjs';
 import { FORMATS, normalizeClipSource, normalizeFormat, sleep, styleGuide, wordCount } from './shared.mjs';
 
 const MAX_CLIP_SEC = 10; // AI-videotjänster gör oftast klipp på 5–10 sekunder
@@ -148,8 +149,11 @@ export async function voice(job, ctx) {
       }),
     });
     if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    const duration = (buf.length * 8) / MP3_BITRATE;
+    // Ta bort rubrikerna i varje bit, annars spelar webbläsaren bara första scenen
+    const raw = Buffer.from(await res.arrayBuffer());
+    const cleaned = cleanMp3(raw);
+    const buf = cleaned.buffer.length ? cleaned.buffer : raw;
+    const duration = cleaned.seconds || (raw.length * 8) / MP3_BITRATE;
     buffers.push(buf);
     scenes.push({ ...s, start: t, end: t + duration, duration });
     t += duration;
