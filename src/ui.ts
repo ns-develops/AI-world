@@ -6,6 +6,20 @@ import type { AgentId, Job, State, YoutubeStatus } from './types';
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+/** Standardfigurer när man väljer dialog utan egen rollista (rösterna tas från de röst-ID som redan finns på servern) */
+const DEFAULT_CAST = {
+  barn: [
+    { name: 'Robban', description: 'liten rund rosa robot med hjärta på bröstet, stora lysande ögon och en kort antenn' },
+    { name: 'Olle', description: 'nyfiken lila bläckfisk med runda glasögon som ställer många frågor' },
+    { name: 'Mormor Uggla', description: 'klok gammal brun uggla med grön sjal som förklarar saker lugnt' },
+  ],
+  vuxna: [
+    { name: 'Nova', description: 'smart silverfärgad robotguide med blått visir och lugn röst' },
+    { name: 'Max', description: 'skeptisk och rolig ung man i huvtröja som ifrågasätter allt' },
+    { name: 'Dr. Lind', description: 'erfaren forskare med glasögon och labbrock som förklarar fakta' },
+  ],
+};
+
 interface LogEntry {
   agent: AgentId;
   text: string;
@@ -73,7 +87,7 @@ export class UI {
                   (n) => `<div class="cast-row">
                 <input name="castName${n}" maxlength="30" placeholder="Namn, t.ex. ${['Pip', 'Olle', 'Mormor Uggla'][n - 1]}" />
                 <input name="castDesc${n}" maxlength="200" placeholder="${['liten rosa robot med hjärta på bröstet', 'nyfiken bläckfisk med runda glasögon', 'klok gammal uggla med sjal'][n - 1]}" />
-                <input name="castVoice${n}" maxlength="40" placeholder="Röst-ID (valfritt)" />
+                <input name="castVoice${n}" maxlength="40" placeholder="Röst-ID (tomt = dina röster)" />
               </div>`,
                 )
                 .join('')}
@@ -146,6 +160,19 @@ export class UI {
     const seriesInput = form.elements.namedItem('series') as HTMLInputElement;
     const fillCast = () => this.prefillCast(form, seriesInput.value);
     seriesInput.addEventListener('change', fillCast);
+    // Välj man dialog och rollistan är tom: fyll i standardfigurerna (rösterna fördelas av servern)
+    (form.elements.namedItem('voiceMode') as HTMLSelectElement).addEventListener('change', (e) => {
+      if ((e.target as HTMLSelectElement).value !== 'dialog') return;
+      const empty = [1, 2, 3].every((n) => !(form.elements.namedItem(`castName${n}`) as HTMLInputElement).value.trim());
+      if (!empty) return;
+      const audience = (form.elements.namedItem('audience') as HTMLSelectElement).value;
+      DEFAULT_CAST[audience === 'barn' ? 'barn' : 'vuxna'].forEach((c, i) => {
+        (form.elements.namedItem(`castName${i + 1}`) as HTMLInputElement).value = c.name;
+        (form.elements.namedItem(`castDesc${i + 1}`) as HTMLInputElement).value = c.description;
+      });
+      (form.querySelector('details.cast') as HTMLDetailsElement).open = true;
+      this.toast('Rollistan är ifylld – rösterna du redan har fördelas på figurerna');
+    });
     (form.elements.namedItem('audience') as HTMLSelectElement).addEventListener('change', fillCast);
     this.els.pending.addEventListener('click', () => {
       const job = [...this.jobs.values()].find((j) => j.status === 'awaiting_approval');
