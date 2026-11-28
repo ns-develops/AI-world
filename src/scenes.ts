@@ -834,10 +834,6 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
   function end() {
     c.fillStyle = 'rgba(0,0,0,0.55)';
     c.fillRect(0, 0, W, H);
-    c.fillStyle = '#ffffff';
-    c.textAlign = 'center';
-    c.font = `600 ${Math.round(22 * k)}px Fredoka, system-ui, sans-serif`;
-    c.fillText(job.language === 'en' ? 'The End' : 'Slut', W / 2, H / 2);
   }
 
   return { draw, drawVideo, end, count: scenes.length };
