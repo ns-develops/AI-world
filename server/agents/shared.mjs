@@ -38,11 +38,34 @@ export function formatGuide(format) {
 // Hur bilderna skapas väljs per avsnitt: 'animation' = egna animationer i kod (gratis), 'runway' = Runway AI-klipp (kostar)
 export const normalizeClipSource = (v) => (v === 'runway' ? 'runway' : 'animation');
 
-export function styleGuide(audience) {
+export function styleGuide(audience, cast = []) {
+  const who = cast.length ? 'seriens figurer från rollistan' : audience === 'barn' ? 'seriens lilla robot som huvudfigur' : 'seriens robot som återkommande figur';
   return audience === 'barn'
-    ? 'Mjuk, färgglad 3D-tecknad stil, pastellfärger, runda former, seriens lilla robot som huvudfigur, vänligt ljus.'
-    : 'Filmisk, stiliserad 3D-animation, dov färgskala, mjukt kontrastrikt ljus, seriens robot som återkommande figur.';
+    ? `Mjuk, färgglad 3D-tecknad stil, pastellfärger, runda former, ${who}, vänligt ljus.`
+    : `Filmisk, stiliserad 3D-animation, dov färgskala, mjukt kontrastrikt ljus, ${who}.`;
 }
+
+// ---------- Rollista: 1–3 figurer per serie ----------
+export function normalizeCast(cast) {
+  return (Array.isArray(cast) ? cast : [])
+    .map((c) => ({
+      name: String(c?.name || '').trim().slice(0, 30),
+      description: String(c?.description || '').trim().slice(0, 200),
+      voiceId: String(c?.voiceId || '').trim().replace(/[^\w-]/g, '').slice(0, 40),
+    }))
+    .filter((c) => c.name)
+    .slice(0, 3);
+}
+
+/** Runway-taggar: 3–16 tecken, små bokstäver/siffror/_ och börjar med bokstav. */
+export function castTag(name) {
+  let t = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9_]/g, '');
+  if (!/^[a-z]/.test(t)) t = `c${t}`;
+  if (t.length < 3) t = `${t}_ch`;
+  return t.slice(0, 16);
+}
+
+export const NARRATOR = 'Berättare';
 
 export function wordCount(text) {
   return String(text || '').trim().split(/\s+/).filter(Boolean).length;

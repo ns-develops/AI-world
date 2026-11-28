@@ -30,7 +30,9 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
   const kids = job.audience === 'barn';
   const scenes = job.video!.scenes;
   const modes = scenes.map((sc, i) => pickMode(`${sc.visual} ${sc.narration}`, i, scenes.length));
-  const robotColor = kids ? '#FF6FB5' : '#4F8CFF';
+  const CAST_COLORS = ['#FF6FB5', '#4F8CFF', '#2EC4A6'];
+  const castIndex = new Map((job.cast || []).map((c, i) => [c.name, i]));
+  let robotColor = kids ? '#FF6FB5' : '#4F8CFF';
   const groundY = H * 0.8;
   const stars = Array.from({ length: 60 }, () => ({ x: Math.random() * W, y: Math.random() * groundY * 0.75, p: Math.random() * 6 }));
 
@@ -163,7 +165,31 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
 
     c.fillStyle = mode === 'night' ? (kids ? '#3B4A7A' : '#1A2035') : (kids ? KIDS_GROUND : ADULT_GROUND)[i % 6];
     c.fillRect(0, groundY, W, H - groundY);
-    robot(W / 2, groundY - 64 * k, t, mode);
+    // Figurerna i scenen (från rollistan) står bredvid varandra; den som pratar rör sig mest
+    const chars = (sc.characters || []).filter((n) => castIndex.has(n));
+    if (chars.length) {
+      const speaking = currentLine(sc, lt)?.speaker;
+      const scale = chars.length === 3 ? 0.78 : chars.length === 2 ? 0.9 : 1;
+      chars.forEach((name, n) => {
+        robotColor = CAST_COLORS[castIndex.get(name)! % CAST_COLORS.length];
+        const x = (W * (n + 1)) / (chars.length + 1);
+        c.save();
+        c.translate(x, groundY);
+        c.scale(scale, scale);
+        robot(0, -64 * k, t + n * 0.7, speaking === name ? 'bounce' : mode);
+        c.restore();
+        c.fillStyle = 'rgba(0,0,0,0.45)';
+        c.font = `600 ${Math.round(11 * k)}px Fredoka, system-ui, sans-serif`;
+        c.textAlign = 'center';
+        const tw = c.measureText(name).width + 12 * k;
+        c.fillRect(x - tw / 2, groundY + 6 * k, tw, 16 * k);
+        c.fillStyle = '#ffffff';
+        c.fillText(name, x, groundY + 18 * k);
+      });
+      robotColor = kids ? '#FF6FB5' : '#4F8CFF';
+    } else {
+      robot(W / 2, groundY - 64 * k, t, mode);
+    }
 
     overlay(sc, lt, reveal);
   }
@@ -189,9 +215,18 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
       c.globalAlpha = 1;
     }
 
-    // undertexter som skrivs fram i takt med rösten
-    const words = sc.narration.split(/\s+/);
-    const shown = words.slice(0, Math.max(0, Math.ceil(words.length * reveal))).join(' ');
+    // undertexter som skrivs fram i takt med rösten (dialog: en replik i taget, med namn)
+    let shown: string;
+    const line = currentLine(sc, lt);
+    if (line && 'start' in line) {
+      const words = line.text.split(/\s+/);
+      const f = Math.min(1, (lt - line.start) / Math.max(0.4, (line.end - line.start) * 0.85));
+      const part = words.slice(0, Math.max(1, Math.ceil(words.length * f))).join(' ');
+      shown = line.speaker && line.speaker !== 'Berättare' ? `${line.speaker}: ${part}` : part;
+    } else {
+      const words = sc.narration.split(/\s+/);
+      shown = words.slice(0, Math.max(0, Math.ceil(words.length * reveal))).join(' ');
+    }
     if (shown) {
       c.font = `${Math.round(14 * k)}px Fredoka, system-ui, sans-serif`;
       c.textAlign = 'center';
@@ -205,6 +240,13 @@ function createRenderer(canvas: HTMLCanvasElement, job: Job) {
       lines.forEach((l, n) => c.fillText(l, W / 2, by + 22 * k + n * lh));
     }
     }
+
+  /** Repliken som hörs just nu (bara när den riktiga rösten har tider per replik). */
+  function currentLine(sc: (typeof scenes)[number], lt: number) {
+    const timings = sc.lineTimings;
+    if (!timings?.length) return null;
+    return timings.find((l) => lt >= l.start && lt < l.end) || (lt >= timings[timings.length - 1].end ? timings[timings.length - 1] : timings[0]);
+  }
 
   /** Ritar en bildruta från ett Runway-klipp (beskuren så att den fyller rutan) och lägger på text. */
   function drawVideo(video: HTMLVideoElement, i: number, lt: number, reveal: number) {

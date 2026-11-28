@@ -1,6 +1,6 @@
 import { askClaudeJson } from '../claude.mjs';
 import { config } from '../config.mjs';
-import { audienceGuide, formatGuide, LANG, normalizeFormat, sleep, styleGuide } from './shared.mjs';
+import { audienceGuide, formatGuide, LANG, NARRATOR, normalizeFormat, sleep, styleGuide } from './shared.mjs';
 
 // Ordbudget så att videon håller längden: barn läses i ca 2,1 ord/s, vuxna i ca 2,6 ord/s (samma tempo som Video Agent räknar med)
 function wordBudget(job) {
@@ -10,7 +10,47 @@ function wordBudget(job) {
   const minSec = { short: 30, '5min': 200, '10min': 450 }[f];
   const wps = kids ? 2.1 : 2.6;
   const perScene = kids ? 18 : 30;
-  return `ORDBUDGET (viktigt): all berättartext tillsammans ska vara ${Math.round(minSec * wps)}–${Math.round(maxSec * wps)} ord, och varje scens narration max ${perScene} ord. Räkna orden innan du svarar.`;
+  return `ORDBUDGET (viktigt): all text som läses upp tillsammans ska vara ${Math.round(minSec * wps)}–${Math.round(maxSec * wps)} ord, och varje scen max ${perScene} ord. Räkna orden innan du svarar.`;
+}
+
+function castGuide(job) {
+  const cast = job.cast || [];
+  if (!cast.length) return '';
+  const names = cast.map((c) => c.name).join(', ');
+  return [
+    'ROLLISTA (använd bara dessa figurer, och skriv deras namn i visual när de är med):',
+    ...cast.map((c) => `- ${c.name}: ${c.description || 'en vänlig figur'}`),
+    `Varje scen har fältet "characters": de figurer som syns i scenen (0–3 av: ${names}). Max 3 per scen.`,
+    job.voiceMode === 'dialog'
+      ? [
+          'BERÄTTARFORM: DIALOG. Figurerna pratar med varandra.',
+          `Varje scen har "lines": [{"speaker": en av ${names} eller "${NARRATOR}", "text": string}].`,
+          'Korta, levande repliker (1–2 meningar). Berättaren används sparsamt, t.ex. i början och slutet.',
+          'Figurerna ska bara säga fakta som stöds av researchen.',
+        ].join('\n')
+      : 'BERÄTTARFORM: BERÄTTARE. En berättarröst berättar om figurerna i "narration".',
+  ].join('\n');
+}
+
+/** Gör manuset konsekvent: rätt figurnamn, och i dialog byggs narration av replikerna. */
+function normalizeScript(job, result) {
+  const cast = job.cast || [];
+  const names = new Map(cast.map((c) => [c.name.toLowerCase(), c.name]));
+  for (const sc of result.scenes || []) {
+    sc.characters = (Array.isArray(sc.characters) ? sc.characters : [])
+      .map((n) => names.get(String(n).toLowerCase()))
+      .filter(Boolean)
+      .slice(0, 3);
+    if (job.voiceMode === 'dialog' && Array.isArray(sc.lines) && sc.lines.length) {
+      sc.lines = sc.lines
+        .map((l) => ({ speaker: names.get(String(l.speaker || '').toLowerCase()) || NARRATOR, text: String(l.text || '').trim() }))
+        .filter((l) => l.text);
+      sc.narration = sc.lines.map((l) => l.text).join(' ');
+    } else {
+      delete sc.lines;
+    }
+  }
+  return result;
 }
 
 export async function run(job, ctx) {
@@ -34,7 +74,8 @@ export async function run(job, ctx) {
         audienceGuide(job.audience),
         formatGuide(job.format),
         wordBudget(job),
-        `Bildstil för alla scener: ${styleGuide(job.audience)}`,
+        `Bildstil för alla scener: ${styleGuide(job.audience, job.cast || [])}`,
+        castGuide(job),
         `Skriv allt på ${LANG[job.language]}.`,
         'Fakta du får använda (hitta inte på nya):',
         ...job.research.facts.map((f) => `- ${f.claim} [${f.source}]`),
@@ -43,11 +84,14 @@ export async function run(job, ctx) {
         '',
         'Fält i svaret:',
         '{"title": string, "hook": string,',
-        ' "scenes": [{"narration": string, "visual": string, "onScreenText": string}],',
+        job.voiceMode === 'dialog'
+          ? ' "scenes": [{"lines": [{"speaker": string, "text": string}], "characters": string[], "visual": string, "onScreenText": string}],'
+          : ` "scenes": [{"narration": string, "visual": string, "onScreenText": string${job.cast?.length ? ', "characters": string[]' : ''}}],`,
         ' "outro": string, "description": string, "tags": string[]}',
       ].join('\n'),
     });
-    ctx.say(`Klart: "${result.title}" – ${result.scenes.length} scener.`);
+    normalizeScript(job, result);
+    ctx.say(`Klart: "${result.title}" – ${result.scenes.length} scener${job.voiceMode === 'dialog' ? ' med dialog' : ''}.`);
     return result;
   }
 
@@ -72,6 +116,17 @@ export async function run(job, ctx) {
         { narration: 'Följ serien för fler frågor du inte visste att du hade.', visual: 'Seriens logga-skylt (egen design), lugn bakgrund', onScreenText: job.series },
       ];
   if (feedback.length) scenes[0].narration = scenes[0].narration.replace('!', '!!');
+  // Mock: fördela figurerna och gör en enkel dialog om det är valt
+  const cast = job.cast || [];
+  scenes.forEach((sc, i) => {
+    if (cast.length) sc.characters = cast.slice(0, Math.min(cast.length, 1 + (i % 3))).map((c) => c.name);
+    if (job.voiceMode === 'dialog' && cast.length) {
+      const a = cast[i % cast.length].name;
+      const b = cast[(i + 1) % cast.length].name;
+      const parts = sc.narration.split(/(?<=[.!?…])\s+/);
+      sc.lines = parts.map((text, k) => ({ speaker: i === 0 && k === 0 ? NARRATOR : k % 2 ? b : a, text }));
+    }
+  });
   return {
     title: en ? `${t} (episode)` : `${t} | ${job.series}`,
     hook: scenes[0].narration,

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { emit } from './bus.mjs';
 import { config } from './config.mjs';
-import { normalizeClipSource, normalizeFormat, sleep } from './agents/shared.mjs';
+import { normalizeCast, normalizeClipSource, normalizeFormat, sleep } from './agents/shared.mjs';
 import * as research from './agents/research.mjs';
 import * as script from './agents/script.mjs';
 import * as video from './agents/video.mjs';
@@ -206,6 +206,8 @@ export function createJob(input) {
     language: input.language === 'en' ? 'en' : 'sv',
     format: normalizeFormat(input.format),
     clipSource: normalizeClipSource(input.clipSource),
+    cast: normalizeCast(input.cast),
+    voiceMode: input.voiceMode === 'dialog' && normalizeCast(input.cast).length ? 'dialog' : 'narrator',
     topic: String(input.topic || '').trim().slice(0, 200),
     status: 'queued',
     revisions: 0,

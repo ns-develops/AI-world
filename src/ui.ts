@@ -60,6 +60,25 @@ export class UI {
                 <select name="language"><option value="sv">Svenska</option><option value="en">English</option></select>
               </label>
             </div>
+            <label class="real-only" hidden>Berättarform
+              <select name="voiceMode">
+                <option value="narrator">Berättare</option>
+                <option value="dialog">Figurerna pratar med varandra</option>
+              </select>
+            </label>
+            <details class="real-only cast" hidden>
+              <summary>Rollista <small>(valfritt, 1–3 figurer – sparas per serie)</small></summary>
+              ${[1, 2, 3]
+                .map(
+                  (n) => `<div class="cast-row">
+                <input name="castName${n}" maxlength="30" placeholder="Namn, t.ex. ${['Pip', 'Olle', 'Mormor Uggla'][n - 1]}" />
+                <input name="castDesc${n}" maxlength="200" placeholder="${['liten rosa robot med hjärta på bröstet', 'nyfiken bläckfisk med runda glasögon', 'klok gammal uggla med sjal'][n - 1]}" />
+                <input name="castVoice${n}" maxlength="40" placeholder="Röst-ID (valfritt)" />
+              </div>`,
+                )
+                .join('')}
+              <p class="hint">Utan rollista är seriens robot huvudfigur. "Figurerna pratar" kräver minst en figur.</p>
+            </details>
             <label class="real-only" hidden>Bild
               <select name="clipSource">
                 <option value="animation">Animation i kod</option>
@@ -99,6 +118,11 @@ export class UI {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
       this.els['form-error'].textContent = '';
+      if (this.real && data.voiceMode === 'dialog' && !this.readCast(data).length) {
+        this.els['form-error'].textContent = 'Lägg till minst en figur i rollistan för att figurerna ska kunna prata.';
+        (form.querySelector('details.cast') as HTMLDetailsElement).open = true;
+        return;
+      }
       try {
         await api.createJob({
           series: data.series,
@@ -106,7 +130,7 @@ export class UI {
           topic: data.topic,
           language: data.language,
           format: data.format,
-          ...(this.real ? { clipSource: data.clipSource } : {}),
+          ...(this.real ? { clipSource: data.clipSource, voiceMode: data.voiceMode, cast: this.readCast(data) } : {}),
         });
         (form.elements.namedItem('topic') as HTMLInputElement).value = '';
         if (window.matchMedia('(max-width: 800px)').matches) {
@@ -119,6 +143,10 @@ export class UI {
       }
     });
     this.els['clear-filter'].addEventListener('click', () => this.setFilter(null));
+    const seriesInput = form.elements.namedItem('series') as HTMLInputElement;
+    const fillCast = () => this.prefillCast(form, seriesInput.value);
+    seriesInput.addEventListener('change', fillCast);
+    (form.elements.namedItem('audience') as HTMLSelectElement).addEventListener('change', fillCast);
     this.els.pending.addEventListener('click', () => {
       const job = [...this.jobs.values()].find((j) => j.status === 'awaiting_approval');
       if (job) this.openJob(job.id);
@@ -237,6 +265,29 @@ export class UI {
     if (job.status === 'awaiting_approval' && prev?.status !== 'awaiting_approval') this.toast(`👑 "${job.script?.title}" väntar på ditt godkännande`);
   }
 
+  private readCast(data: Record<string, string>) {
+    return [1, 2, 3]
+      .map((n) => ({ name: (data[`castName${n}`] || '').trim(), description: (data[`castDesc${n}`] || '').trim(), voiceId: (data[`castVoice${n}`] || '').trim() }))
+      .filter((c) => c.name);
+  }
+
+  /** Samma serie = samma rollista: fyll i figurerna från seriens senaste avsnitt. */
+  private prefillCast(form: HTMLFormElement, series: string) {
+    const audience = (form.elements.namedItem('audience') as HTMLSelectElement).value;
+    const last = [...this.jobs.values()]
+      .filter((j) => j.series.toLowerCase() === series.trim().toLowerCase() && j.audience === audience && j.cast?.length)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!last?.cast) return;
+    [1, 2, 3].forEach((n) => {
+      const c = last.cast![n - 1];
+      (form.elements.namedItem(`castName${n}`) as HTMLInputElement).value = c?.name || '';
+      (form.elements.namedItem(`castDesc${n}`) as HTMLInputElement).value = c?.description || '';
+      (form.elements.namedItem(`castVoice${n}`) as HTMLInputElement).value = c?.voiceId || '';
+    });
+    (form.elements.namedItem('voiceMode') as HTMLSelectElement).value = last.voiceMode || 'narrator';
+    this.toast(`Rollistan för "${last.series}" är ifylld`);
+  }
+
   /** Visar sparad agentchatt när sidan laddas. */
   setLogs(entries: { ts: number; agent: AgentId; text: string }[]) {
     this.logs = entries.slice(-300).map((e) => ({ ...e }));
@@ -352,7 +403,7 @@ export class UI {
     m.innerHTML = `
       <div class="sheet">
         <button class="close" aria-label="Stäng">✕</button>
-        <p class="eyebrow">${esc(job.series)} · ${job.audience === 'barn' ? 'Barn' : 'Vuxna'} · ${esc(FORMAT_LABEL[job.format] || job.format)}${job.clipSource === 'runway' ? ' · <span class="runway-tag">Runway AI-klipp</span>' : ''} · ${esc(STATUS_LABEL[job.status] || job.status)}</p>
+        <p class="eyebrow">${esc(job.series)} · ${job.audience === 'barn' ? 'Barn' : 'Vuxna'} · ${esc(FORMAT_LABEL[job.format] || job.format)}${job.clipSource === 'runway' ? ' · <span class="runway-tag">Runway AI-klipp</span>' : ''}${job.voiceMode === 'dialog' ? ' · Dialog' : ''}${job.cast?.length ? ` · ${esc(job.cast.map((c) => c.name).join(', '))}` : ''} · ${esc(STATUS_LABEL[job.status] || job.status)}</p>
         <h2>${esc(s?.title || job.research?.topic || 'Produktion pågår…')}</h2>
         ${job.error ? `<p class="error">${esc(job.error)}</p>` : ''}
         ${job.video ? `
@@ -371,7 +422,12 @@ export class UI {
           ${qc.suggestions?.length ? `<p class="qc-label">Förslag från QC – skriv t.ex. "Fixa QC:s förslag" under Begär ändringar</p><ul class="suggestions">${qc.suggestions.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}` : ''}
         ${s ? `
           <h3>Manus</h3>
-          <ol class="scenes">${s.scenes.map((sc) => `<li><p>${esc(sc.narration)}</p><small>🎨 ${esc(sc.visual)}</small></li>`).join('')}</ol>
+          <ol class="scenes">${s.scenes
+            .map(
+              (sc) => `<li>${sc.lines?.length ? sc.lines.map((l) => `<p><b>${esc(l.speaker)}:</b> ${esc(l.text)}</p>`).join('') : `<p>${esc(sc.narration)}</p>`}
+              <small>${sc.characters?.length ? `👥 ${esc(sc.characters.join(', '))} · ` : ''}🎨 ${esc(sc.visual)}</small></li>`,
+            )
+            .join('')}</ol>
           <p class="hint">Outro: ${esc(s.outro)}</p>` : ''}
         ${job.research ? `
           <details><summary>Research & källor</summary>

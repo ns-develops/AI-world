@@ -1,10 +1,22 @@
 export type AgentId = 'research' | 'script' | 'video' | 'qc' | 'ceo' | 'publisher';
 export type AgentStatus = 'idle' | 'working' | 'waiting';
 
+export interface CastMember {
+  name: string;
+  description: string;
+  voiceId?: string;
+}
+
 export interface Scene {
   narration: string;
   visual: string;
   onScreenText?: string;
+  /** Figurer som syns i scenen (namn från rollistan) */
+  characters?: string[];
+  /** Dialog: repliker med vem som pratar */
+  lines?: { speaker: string; text: string }[];
+  /** Dialog med riktig röst: när varje replik börjar och slutar (sekunder från scenens start) */
+  lineTimings?: { speaker: string; text: string; start: number; end: number }[];
 }
 
 export interface Check {
@@ -20,6 +32,8 @@ export interface Job {
   format: 'short' | '5min' | '10min';
   /** 'runway' = Runway AI-klipp (kostar), annars egna animationer i kod */
   clipSource?: 'animation' | 'runway';
+  cast?: CastMember[];
+  voiceMode?: 'narrator' | 'dialog';
   topic: string;
   status: string;
   revisions: number;

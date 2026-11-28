@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.mjs';
-import { styleGuide } from './shared.mjs';
+import { castTag, styleGuide } from './shared.mjs';
 
 const API = 'https://api.dev.runwayml.com/v1';
 const VERSION = '2024-11-06';
@@ -97,17 +97,19 @@ async function addUsage(seconds) {
 
 const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'serie';
 
-/** Seriens robot: skapas en gång per serie och sparas, så att alla avsnitt får samma figur. */
-async function seriesCharacter(job, ratio, ctx) {
+/** Seriens figur: skapas en gång per serie och sparas, så att alla avsnitt får samma figur. */
+async function seriesCharacter(job, ratio, ctx, member = null) {
   const dir = path.join(config.outputDir, 'series', `${slug(job.series)}-${job.audience}`);
-  const file = path.join(dir, 'character.png');
+  const file = path.join(dir, member ? `char-${castTag(member.name)}.png` : 'character.png');
   if (existsSync(file)) return readFile(file);
-  ctx.say(`Skapar seriens robot för "${job.series}"…`);
-  const prompt = [
-    'Character reference sheet of a small, friendly robot mascot, full body, centered, plain soft background.',
-    'Boxy head with a dark visor and glowing eyes, short antenna, round hands, small feet.',
-    styleGuide(job.audience),
-  ].join(' ');
+  ctx.say(member ? `Skapar figuren ${member.name}…` : `Skapar seriens robot för "${job.series}"…`);
+  const prompt = member
+    ? [`Character reference sheet of ${member.name}: ${member.description || 'a friendly character'}. Full body, centered, plain soft background.`, styleGuide(job.audience, job.cast)].join(' ')
+    : [
+        'Character reference sheet of a small, friendly robot mascot, full body, centered, plain soft background.',
+        'Boxy head with a dark visor and glowing eyes, short antenna, round hands, small feet.',
+        styleGuide(job.audience),
+      ].join(' ');
   const url = await runTask('/text_to_image', { model: 'gen4_image', promptText: prompt.slice(0, 1000), ratio });
   await mkdir(dir, { recursive: true });
   await download(url, file);
@@ -151,16 +153,25 @@ export async function clips(job, ctx) {
   ctx.say(`Beställer ${orders.length} Runway-klipp (${seconds} s, ca ${credits} krediter ≈ ${(credits / 100).toFixed(2)} $)…`);
   await addUsage(seconds); // räknas direkt så att två avsnitt samtidigt inte kan gå över gränsen
 
-  let reference = null;
+  // Referensbilder: seriens robot, eller en bild per figur i rollistan
+  const refs = new Map(); // namn ('' = roboten) -> { uri, tag }
+  const toRef = (img, tag) => (img.length < 3_000_000 ? { uri: `data:image/png;base64,${img.toString('base64')}`, tag } : null);
   try {
-    const character = await seriesCharacter(job, videoRatio, ctx);
-    if (character.length < 3_500_000) reference = { uri: `data:image/png;base64,${character.toString('base64')}`, tag: 'robot' };
+    if (job.cast?.length) {
+      for (const member of job.cast) {
+        const ref = toRef(await seriesCharacter(job, videoRatio, ctx, member), castTag(member.name));
+        if (ref) refs.set(member.name, ref);
+      }
+    } else {
+      const ref = toRef(await seriesCharacter(job, videoRatio, ctx), 'robot');
+      if (ref) refs.set('', ref);
+    }
   } catch (err) {
     if (/credits|Runway 40[0-3]/i.test(err.message)) {
       await addUsage(-seconds);
       return fallback(`Runway kunde inte starta (${err.message.slice(0, 120)}).`);
     }
-    ctx.say('Kunde inte skapa seriens robot – klippen görs utan referensbild.');
+    ctx.say('Kunde inte skapa alla figurer – klippen görs utan referensbild där den saknas.');
   }
 
   const clipDir = path.join(job.dir, 'clips');
@@ -176,11 +187,14 @@ export async function clips(job, ctx) {
       const c = orders[next++];
       try {
       // Startbild: först med seriens robot som referens, sedan enklare varianter om Runway strular
+      // Figurerna i just den här scenen (max 3), annars seriens robot
+      const sceneRefs = (job.cast?.length ? (c.characters || []).map((n) => refs.get(n)) : [refs.get('')]).filter(Boolean).slice(0, 3);
+      const mention = sceneRefs.map((r) => `@${r.tag}`).join(' and ');
       const attempts = [
-        ...(reference
+        ...(sceneRefs.length
           ? [
-              { model: 'gen4_image_turbo', promptText: `@robot ${c.prompt}`, referenceImages: [reference] },
-              { model: 'gen4_image', promptText: `@robot ${c.prompt}`, referenceImages: [reference] },
+              { model: 'gen4_image_turbo', promptText: `${mention} ${c.prompt}`, referenceImages: sceneRefs },
+              { model: 'gen4_image', promptText: `${mention} ${c.prompt}`, referenceImages: sceneRefs },
             ]
           : []),
         { model: 'gen4_image', promptText: c.prompt },

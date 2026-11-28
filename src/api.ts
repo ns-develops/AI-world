@@ -1,7 +1,16 @@
 import { DemoEngine } from './demo';
 import type { Job, ServerEvent } from './types';
 
-type JobInput = { series: string; audience: string; topic: string; language: string; format: string; clipSource?: string };
+type JobInput = {
+  series: string;
+  audience: string;
+  topic: string;
+  language: string;
+  format: string;
+  clipSource?: string;
+  voiceMode?: string;
+  cast?: { name: string; description: string; voiceId?: string }[];
+};
 
 /** Backend-adress. Tom = samma server (lokalt via Vites proxy). På Vercel pekar den på Railway. */
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');

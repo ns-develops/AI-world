@@ -38,6 +38,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pill.mock { color: #8a6d00; }
 .pill.claude { color: #1f7a4d; }
 .pill.demo { color: #5b4bd6; }
+.cast summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 2px 0; }
+.cast[hidden] { display: none; }
+.cast-row { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 6px; margin-top: 6px; }
+.cast-row input { min-width: 0; font-size: 13px; padding: 6px 8px; }
 .runway-tag { background: #23263a; color: #fff; padding: 1px 6px; border-radius: 6px; font-size: 10px; letter-spacing: 0.02em; }
 label[hidden] { display: none; }
 .pill.offline { color: #c0392b; }
@@ -162,6 +166,9 @@ details { margin-top: 12px; font-size: 13px; }
   .jobs { max-height: none; }
   #new .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   #new .row select { width: 100%; min-width: 0; padding: 8px 6px; text-overflow: ellipsis; }
+  .cast-row { grid-template-columns: 1fr 1fr; }
+  .cast-row input:first-child { grid-column: 1 / -1; }
+  .cast-row input { font-size: 16px; }
   .decision .row { flex-wrap: wrap; }
   input, select, textarea { font-size: 16px; }
 
