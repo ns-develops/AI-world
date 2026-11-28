@@ -9,9 +9,9 @@ const esc = (s: unknown) =>
 /** Standardfigurer när man väljer dialog utan egen rollista (rösterna tas från de röst-ID som redan finns på servern) */
 const DEFAULT_CAST = {
   barn: [
-    { name: 'Lisa', description: 'liten rund rosa robot med hjärta på bröstet, stora lysande ögon och en kort antenn' },
-    { name: 'Olle', description: 'nyfiken lila bläckfisk med runda glasögon som ställer många frågor' },
-    { name: 'Mormor Uggla', description: 'klok gammal brun uggla med grön sjal som förklarar saker lugnt' },
+    { name: 'Pixel', description: 'liten rund rosa robot med hjärta på bröstet, stora lysande ögon och en kort antenn' },
+    { name: 'Bolt', description: 'nyfiken lila bläckfisk med runda glasögon som ställer många frågor' },
+    { name: 'Bippi', description: 'klok gammal brun uggla med grön sjal som förklarar saker lugnt' },
   ],
   vuxna: [
     { name: 'Nova', description: 'smart silverfärgad robotguide med blått visir och lugn röst' },
