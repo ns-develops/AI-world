@@ -9,7 +9,7 @@ const esc = (s: unknown) =>
 /** Standardfigurer när man väljer dialog utan egen rollista (rösterna tas från de röst-ID som redan finns på servern) */
 const DEFAULT_CAST = {
   barn: [
-    { name: 'Robban', description: 'liten rund rosa robot med hjärta på bröstet, stora lysande ögon och en kort antenn' },
+    { name: 'Lisa', description: 'liten rund rosa robot med hjärta på bröstet, stora lysande ögon och en kort antenn' },
     { name: 'Olle', description: 'nyfiken lila bläckfisk med runda glasögon som ställer många frågor' },
     { name: 'Mormor Uggla', description: 'klok gammal brun uggla med grön sjal som förklarar saker lugnt' },
   ],
