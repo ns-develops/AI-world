@@ -109,6 +109,7 @@ export const api = {
   approve: (id: string) => (demo ? runDemo((d) => d.approve(id)) : post<Job>(`/api/jobs/${id}/approve`, {})),
   requestChanges: (id: string, feedback: string) =>
     demo ? runDemo((d) => d.requestChanges(id, feedback)) : post<Job>(`/api/jobs/${id}/changes`, { feedback }),
+  retryUpload: (id: string) => post<Job>(`/api/jobs/${id}/upload`, {}),
   deleteJob: (id: string) => (demo ? runDemo((d) => d.deleteJob(id)) : post<{ ok: boolean }>(`/api/jobs/${id}/delete`, {})),
   async uploadVideo(id: string, blob: Blob) {
     const res = await fetch(`${BASE}/api/jobs/${id}/video`, { method: 'POST', headers: { 'content-type': blob.type, ...authHeaders() }, body: blob });

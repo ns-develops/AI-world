@@ -466,7 +466,10 @@ export class UI {
           .map((f) => `<a href="${api.fileUrl(job.id, f)}" target="_blank">${f}</a>`).join(' · ')}</p>` : ''}
         ${job.publish ? (job.publish.uploaded
           ? `<p class="done">📡 Uppladdad till YouTube som <b>privat</b> video${job.publish.channelTitle ? ` på ${esc(job.publish.channelTitle)}` : ''}. <a href="${esc(job.publish.url)}" target="_blank" rel="noopener">Öppna videon</a> – gör den publik i YouTube Studio när du vill.${job.audience === 'barn' ? ' Markerad som Made for Kids.' : ''}</p>`
-          : `<p class="done">📡 Metadata klar, men inget laddades upp: ${esc(job.publish.reason || 'YouTube är inte anslutet')}.</p>`) : ''}
+          : `<p class="done">📡 Metadata klar, men inget laddades upp: ${esc(job.publish.reason || 'YouTube är inte anslutet')}.</p>
+            ${this.real && job.status === 'published' ? (this.willUpload(job)
+              ? `<div class="decision"><p class="hint" id="record-status"></p><button class="primary gold" id="retry-upload">📡 Ladda upp till YouTube nu</button><p class="error" id="retry-error"></p></div>`
+              : `<p class="hint">${!this.youtube?.connected ? 'Anslut YouTube uppe till höger, öppna avsnittet igen och ladda upp därifrån.' : 'Uppladdning kräver ElevenLabs-röst.'}</p>`) : ''}`) : ''}
         ${awaiting && this.real && job.video ? `
           <div class="videofile">
             <h3>Videofil för YouTube</h3>
@@ -509,6 +512,20 @@ export class UI {
       } catch (e) {
         err!.textContent = (e as Error).message;
         buttons.forEach((b) => (b.disabled = false));
+      }
+    });
+    m.querySelector('#retry-upload')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      const rerr = m.querySelector<HTMLElement>('#retry-error');
+      btn.disabled = true;
+      try {
+        if (!job.videoFile) await this.record(job);
+        await api.retryUpload(job.id);
+        this.closeModal();
+        this.toast('YouTube Publisher laddar upp videon som privat 📡');
+      } catch (e) {
+        rerr!.textContent = (e as Error).message;
+        btn.disabled = false;
       }
     });
     m.querySelector('#changes')?.addEventListener('click', async () => {

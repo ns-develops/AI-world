@@ -270,6 +270,25 @@ export function approve(id) {
   return publicJob(job);
 }
 
+/** Godkänt avsnitt som inte kom upp på YouTube (t.ex. för att YouTube inte var anslutet) – försök igen. */
+export function retryUpload(id) {
+  const job = jobs.get(id);
+  if (!job) throw new Error('Avsnittet finns inte');
+  if (job.status !== 'published' || job.publish?.uploaded) throw new Error('Avsnittet är redan uppladdat eller inte godkänt');
+  update(job, { status: 'publishing' });
+  (async () => {
+    try {
+      emit({ type: 'say', agent: 'ceo', text: `Ladda upp igen: "${job.script.title}" 📡`, jobId: id });
+      await handoff('ceo', 'publisher', job, 'godkänd video');
+      job.publish = await step(job, 'publisher', publisher);
+      update(job, { status: 'published' });
+    } catch (err) {
+      await fail(job, 'publisher', err);
+    }
+  })();
+  return publicJob(job);
+}
+
 export function requestChanges(id, feedback) {
   const job = getAwaiting(id);
   const text = String(feedback || '').trim().slice(0, 1000);
@@ -320,7 +339,8 @@ const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
 export async function saveVideo(id, req) {
   const job = jobs.get(id);
   if (!job) throw new Error('Avsnittet finns inte');
-  if (job.status !== 'awaiting_approval') throw new Error('Videon kan bara sparas medan avsnittet väntar på godkännande');
+  const notUploaded = job.status === 'published' && !job.publish?.uploaded;
+  if (job.status !== 'awaiting_approval' && !notUploaded) throw new Error('Videon kan bara sparas innan avsnittet är uppladdat');
   const type = String(req.headers['content-type'] || '');
   const ext = type.includes('mp4') ? 'mp4' : type.includes('webm') ? 'webm' : null;
   if (!ext) throw new Error('Fel filtyp – bara mp4 eller webm');

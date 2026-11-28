@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { bus } from './bus.mjs';
 import { config } from './config.mjs';
-import { approve, createJob, deleteJob, getJob, getState, loadJobs, requestChanges, saveVideo } from './orchestrator.mjs';
+import { approve, createJob, deleteJob, getJob, getState, loadJobs, requestChanges, retryUpload, saveVideo } from './orchestrator.mjs';
 import * as youtube from './youtube.mjs';
 import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
 
@@ -151,6 +151,9 @@ const server = http.createServer(async (req, res) => {
 
     m = p.match(/^\/api\/jobs\/([\w-]+)\/delete$/);
     if (req.method === 'POST' && m) return json(res, 200, await deleteJob(m[1]));
+
+    m = p.match(/^\/api\/jobs\/([\w-]+)\/upload$/);
+    if (req.method === 'POST' && m) return json(res, 200, retryUpload(m[1]));
 
     m = p.match(/^\/api\/jobs\/([\w-]+)\/(approve|changes)$/);
     if (req.method === 'POST' && m) {
