@@ -74,24 +74,18 @@ export class UI {
                 <select name="language"><option value="sv">Svenska</option><option value="en">English</option></select>
               </label>
             </div>
-            <label class="real-only" hidden>Berättarform
-              <select name="voiceMode">
-                <option value="narrator">Berättare</option>
-                <option value="dialog">Figurerna pratar med varandra</option>
-              </select>
-            </label>
             <details class="real-only cast" hidden>
-              <summary>Rollista <small>(valfritt, 1–3 figurer – sparas per serie)</small></summary>
+              <summary>Rollista <small>(1–3 figurer som pratar med varandra – sparas per serie)</small></summary>
               ${[1, 2, 3]
                 .map(
                   (n) => `<div class="cast-row">
-                <input name="castName${n}" maxlength="30" placeholder="Namn, t.ex. ${['Pip', 'Olle', 'Mormor Uggla'][n - 1]}" />
+                <input name="castName${n}" maxlength="30" placeholder="Namn, t.ex. ${['Pixel', 'Bolt', 'Bippi'][n - 1]}" />
                 <input name="castDesc${n}" maxlength="200" placeholder="${['liten rosa robot med hjärta på bröstet', 'nyfiken bläckfisk med runda glasögon', 'klok gammal uggla med sjal'][n - 1]}" />
                 <input name="castVoice${n}" maxlength="40" placeholder="Röst-ID (tomt = dina röster)" />
               </div>`,
                 )
                 .join('')}
-              <p class="hint">Utan rollista är seriens robot huvudfigur. "Figurerna pratar" kräver minst en figur.</p>
+              <p class="hint">Figurerna pratar med varandra. Lämnar du rollistan tom används standardfigurerna.</p>
             </details>
             <label class="real-only" hidden>Bild
               <select name="clipSource">
@@ -132,11 +126,6 @@ export class UI {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
       this.els['form-error'].textContent = '';
-      if (this.real && data.voiceMode === 'dialog' && !this.readCast(data).length) {
-        this.els['form-error'].textContent = 'Lägg till minst en figur i rollistan för att figurerna ska kunna prata.';
-        (form.querySelector('details.cast') as HTMLDetailsElement).open = true;
-        return;
-      }
       try {
         await api.createJob({
           series: data.series,
@@ -144,7 +133,8 @@ export class UI {
           topic: data.topic,
           language: data.language,
           format: data.format,
-          ...(this.real ? { clipSource: data.clipSource, voiceMode: data.voiceMode, cast: this.readCast(data) } : {}),
+          // Bara ett läge: figurerna pratar med varandra. Tom rollista = standardfigurerna.
+          ...(this.real ? { clipSource: data.clipSource, voiceMode: 'dialog' as const, cast: this.readCast(data).length ? this.readCast(data) : DEFAULT_CAST[data.audience === 'barn' ? 'barn' : 'vuxna'] } : {}),
         });
         (form.elements.namedItem('topic') as HTMLInputElement).value = '';
         if (window.matchMedia('(max-width: 800px)').matches) {
@@ -160,19 +150,7 @@ export class UI {
     const seriesInput = form.elements.namedItem('series') as HTMLInputElement;
     const fillCast = () => this.prefillCast(form, seriesInput.value);
     seriesInput.addEventListener('change', fillCast);
-    // Välj man dialog och rollistan är tom: fyll i standardfigurerna (rösterna fördelas av servern)
-    (form.elements.namedItem('voiceMode') as HTMLSelectElement).addEventListener('change', (e) => {
-      if ((e.target as HTMLSelectElement).value !== 'dialog') return;
-      const empty = [1, 2, 3].every((n) => !(form.elements.namedItem(`castName${n}`) as HTMLInputElement).value.trim());
-      if (!empty) return;
-      const audience = (form.elements.namedItem('audience') as HTMLSelectElement).value;
-      DEFAULT_CAST[audience === 'barn' ? 'barn' : 'vuxna'].forEach((c, i) => {
-        (form.elements.namedItem(`castName${i + 1}`) as HTMLInputElement).value = c.name;
-        (form.elements.namedItem(`castDesc${i + 1}`) as HTMLInputElement).value = c.description;
-      });
-      (form.querySelector('details.cast') as HTMLDetailsElement).open = true;
-      this.toast('Rollistan är ifylld – rösterna du redan har fördelas på figurerna');
-    });
+    fillCast(); // standardfigurerna från början
     (form.elements.namedItem('audience') as HTMLSelectElement).addEventListener('change', fillCast);
     this.els.pending.addEventListener('click', () => {
       const job = [...this.jobs.values()].find((j) => j.status === 'awaiting_approval');
@@ -304,14 +282,26 @@ export class UI {
     const last = [...this.jobs.values()]
       .filter((j) => j.series.toLowerCase() === series.trim().toLowerCase() && j.audience === audience && j.cast?.length)
       .sort((a, b) => b.createdAt - a.createdAt)[0];
-    if (!last?.cast) return;
+    const field = (n: number, f: string) => form.elements.namedItem(`cast${f}${n}`) as HTMLInputElement;
+    if (!last?.cast) {
+      // Ingen tidigare rollista för serien: visa standardfigurerna – men skriv inte över egna figurer
+      const defaults = [...DEFAULT_CAST.barn, ...DEFAULT_CAST.vuxna].map((c) => c.name);
+      const own = [1, 2, 3].some((n) => field(n, 'Name').value.trim() && !defaults.includes(field(n, 'Name').value.trim()));
+      if (own) return;
+      [1, 2, 3].forEach((n) => {
+        const c = DEFAULT_CAST[audience === 'barn' ? 'barn' : 'vuxna'][n - 1];
+        field(n, 'Name').value = c?.name || '';
+        field(n, 'Desc').value = c?.description || '';
+        field(n, 'Voice').value = '';
+      });
+      return;
+    }
     [1, 2, 3].forEach((n) => {
       const c = last.cast![n - 1];
       (form.elements.namedItem(`castName${n}`) as HTMLInputElement).value = c?.name || '';
       (form.elements.namedItem(`castDesc${n}`) as HTMLInputElement).value = c?.description || '';
       (form.elements.namedItem(`castVoice${n}`) as HTMLInputElement).value = c?.voiceId || '';
     });
-    (form.elements.namedItem('voiceMode') as HTMLSelectElement).value = last.voiceMode || 'narrator';
     this.toast(`Rollistan för "${last.series}" är ifylld`);
   }
 
