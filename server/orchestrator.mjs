@@ -12,6 +12,9 @@ import * as video from './agents/video.mjs';
 import * as runwayAgent from './agents/runway.mjs';
 import * as qc from './agents/qc.mjs';
 import * as publisher from './agents/publisher.mjs';
+import * as youtube from './youtube.mjs';
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 
 // report (standard): QC granskar en gång och allt går vidare till CEO. full: ett automatiskt omvarv vid allvarliga problem.
 const MAX_QC_ROUNDS = process.env.QC_MODE === 'full' ? 1 : 0;
@@ -94,8 +97,8 @@ export async function loadJobs() {
   return jobs.size;
 }
 
-/** Senaste raderna i agentchatten, från alla avsnitt, för att visa direkt när sidan laddas. */
-function recentLog(limit = 150) {
+/** Senaste raderna i agentchatten (sparas i bakgrunden i varje avsnitts job.json, visas inte vid omladdning). */
+export function recentLog(limit = 150) {
   return [...jobs.values()]
     .flatMap((j) =>
       j.log.map((e) =>
@@ -271,6 +274,12 @@ export function requestChanges(id, feedback) {
   if (!text) throw new Error('Skriv vad som ska ändras');
   job.ceoFeedback = text;
   job.qcForRewrite = job.qc; // Script Agent får se QC:s anmärkningar när du begär ändringar
+  // En inspelad videofil gäller den gamla versionen – den tas bort
+  if (job.videoFile) {
+    void rm(path.join(job.dir, job.videoFile), { force: true });
+    job.videoFile = null;
+    job.videoBytes = null;
+  }
   job.qc = null;
   job.revisions = 0;
   update(job, { status: 'queued' });
@@ -303,12 +312,38 @@ export function getJob(id) {
   return jobs.get(id);
 }
 
-export function getState() {
+const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
+
+/** Tar emot videofilen som spelades in i webbläsaren och sparar den bredvid avsnittet. */
+export async function saveVideo(id, req) {
+  const job = jobs.get(id);
+  if (!job) throw new Error('Avsnittet finns inte');
+  if (job.status !== 'awaiting_approval') throw new Error('Videon kan bara sparas medan avsnittet väntar på godkännande');
+  const type = String(req.headers['content-type'] || '');
+  const ext = type.includes('mp4') ? 'mp4' : type.includes('webm') ? 'webm' : null;
+  if (!ext) throw new Error('Fel filtyp – bara mp4 eller webm');
+  if (Number(req.headers['content-length'] || 0) > MAX_VIDEO_BYTES) throw new Error('Videofilen är för stor (max 300 MB)');
+  await mkdir(job.dir, { recursive: true });
+  const name = `video.${ext}`;
+  await rm(path.join(job.dir, ext === 'mp4' ? 'video.webm' : 'video.mp4'), { force: true });
+  let bytes = 0;
+  req.on('data', (c) => {
+    bytes += c.length;
+    if (bytes > MAX_VIDEO_BYTES) req.destroy(new Error('Videofilen är för stor (max 300 MB)'));
+  });
+  await pipeline(req, createWriteStream(path.join(job.dir, name)));
+  update(job, { videoFile: name, videoBytes: bytes });
+  logEntry(job, { ts: Date.now(), agent: 'video', text: `Videofil sparad (${(bytes / 1024 / 1024).toFixed(1)} MB)` });
+  emit({ type: 'say', agent: 'video', text: `Videofil sparad (${(bytes / 1024 / 1024).toFixed(1)} MB) 🎞`, jobId: id });
+  return publicJob(job);
+}
+
+export async function getState() {
   return {
     mode: config.useClaude ? 'claude' : 'mock',
     model: config.useClaude ? config.model : null,
     agentStatus,
     jobs: [...jobs.values()].map(publicJob).sort((a, b) => b.createdAt - a.createdAt),
-    log: recentLog(),
+    youtube: await youtube.status(),
   };
 }

@@ -40,9 +40,12 @@ export interface Job {
     scenes: (Scene & { start?: number; duration: number; asset: { source: string } })[];
   } | null;
   qc: { passed: boolean; score: number; issues: string[]; suggestions?: string[]; checks: Record<string, Check> } | null;
-  publish: { uploaded: boolean; mode: string; privacyStatus: string } | null;
+  publish: { uploaded: boolean; mode: string; privacyStatus: string; url?: string; videoId?: string; reason?: string; channelTitle?: string | null } | null;
   ceoFeedback: string | null;
   error: string | null;
+  /** Videofil inspelad i CEO-vyn (video.mp4 eller video.webm) */
+  videoFile?: string | null;
+  videoBytes?: number | null;
 }
 
 export interface State {
@@ -52,6 +55,13 @@ export interface State {
   jobs: Job[];
   /** Senaste raderna i agentchatten (sparade på servern) */
   log?: { ts: number; agent: AgentId; text: string }[];
+  youtube?: YoutubeStatus;
+}
+
+export interface YoutubeStatus {
+  configured: boolean;
+  connected: boolean;
+  channelTitle: string | null;
 }
 
 export type ServerEvent =
@@ -60,4 +70,5 @@ export type ServerEvent =
   | { type: 'agent_status'; agent: AgentId; status: AgentStatus; jobId: string | null }
   | { type: 'say'; agent: AgentId; text: string; jobId: string }
   | { type: 'handoff'; from: AgentId; to: AgentId; jobId: string; label: string }
-  | { type: 'job_deleted'; id: string };
+  | { type: 'job_deleted'; id: string }
+  | { type: 'youtube'; status: YoutubeStatus };

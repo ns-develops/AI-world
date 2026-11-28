@@ -26,6 +26,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .access-error { position: absolute; top: calc(100% + 6px); right: 8px; color: #c0392b; font-size: 12px; background: var(--bg); padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
 .access-error:empty { display: none; }
 .lock-pill { margin-left: auto; order: 10; cursor: pointer; color: #1f7a4d; }
+.yt-pill { order: 11; cursor: pointer; color: #c4302b; font-weight: 600; }
+.yt-pill[hidden] { display: none; }
+.yt-pill.connected { color: #1f7a4d; font-weight: 500; }
+.videofile { margin-top: 16px; padding: 12px 14px; background: #f6f3ec; border-radius: 12px; }
+.videofile h3 { margin: 0 0 6px; }
+.videofile p { margin: 4px 0; font-size: 13px; }
 .brand { background: var(--bg); padding: 10px 16px; border-radius: 999px; box-shadow: 0 6px 20px #0002; font-size: 18px; }
 .brand span { color: var(--muted); font-size: 13px; margin-left: 8px; }
 .pill { border: 0; background: var(--bg); padding: 8px 14px; border-radius: 999px; font-size: 13px; box-shadow: 0 6px 20px #0001; }
@@ -154,8 +160,9 @@ details { margin-top: 12px; font-size: 13px; }
   .panel.collapsed .card { display: none; }
   .card h2 { font-size: 14px; }
   .jobs { max-height: none; }
-  .row { flex-wrap: wrap; }
-  .row > * { min-width: 90px; }
+  #new .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #new .row select { width: 100%; min-width: 0; padding: 8px 6px; text-overflow: ellipsis; }
+  .decision .row { flex-wrap: wrap; }
   input, select, textarea { font-size: 16px; }
 
   .station-label { padding: 4px 8px; gap: 6px; }

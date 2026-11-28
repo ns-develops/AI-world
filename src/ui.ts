@@ -1,7 +1,7 @@
 import { AGENTS, FORMAT_LABEL, STATUS_LABEL } from './agents';
 import { access, api } from './api';
-import { drawPoster, playScenes } from './scenes';
-import type { AgentId, Job, State } from './types';
+import { drawPoster, playScenes, recordScenes } from './scenes';
+import type { AgentId, Job, State, YoutubeStatus } from './types';
 
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -20,6 +20,8 @@ export class UI {
   private els: Record<string, HTMLElement> = {};
   private player: { stop: () => void } | null = null;
   private real = false;
+  private youtube: YoutubeStatus | null = null;
+  private recording: { cancel: () => void } | null = null;
 
   constructor(root: HTMLElement) {
     root.innerHTML = `
@@ -33,6 +35,7 @@ export class UI {
           <span class="access-error" id="access-error"></span>
         </form>
         <button class="pill lock-pill" id="lock" hidden>🔓 Riktigt läge · Lås</button>
+        <button class="pill yt-pill" id="yt" hidden></button>
         <div class="pill nav-hint"><span class="desk">Pilar/WASD: flytta · Dra: snurra · Scroll: zooma</span><span class="mob">1 finger: flytta · 2 fingrar: zooma/snurra</span></div>
       </header>
       <aside class="panel" id="panel" data-tab="new">
@@ -51,7 +54,7 @@ export class UI {
                 <select name="audience"><option value="barn">Barn</option><option value="vuxna">Vuxna</option></select>
               </label>
               <label>Format
-                <select name="format"><option value="short">Shorts 9:16 (max 60 s)</option></select>
+                <select name="format"><option value="short">Shorts</option></select>
               </label>
               <label>Språk
                 <select name="language"><option value="sv">Svenska</option><option value="en">English</option></select>
@@ -162,11 +165,43 @@ export class UI {
     });
     accessForm.querySelector('input')!.addEventListener('input', () => (accessError.textContent = ''));
     this.els.lock.addEventListener('click', () => api.lock());
+    this.els.yt = root.querySelector<HTMLElement>('#yt')!;
+    this.els.yt.addEventListener('click', async () => {
+      if (!this.youtube?.configured) {
+        this.toast('YouTube är inte inställt på servern än (YOUTUBE_CLIENT_ID och YOUTUBE_CLIENT_SECRET)');
+        return;
+      }
+      if (!this.youtube.connected) {
+        location.href = api.youtubeConnectUrl();
+        return;
+      }
+      if (this.els.yt.dataset.confirm !== '1') {
+        this.els.yt.dataset.confirm = '1';
+        this.els.yt.textContent = 'Koppla från YouTube?';
+        setTimeout(() => {
+          this.els.yt.dataset.confirm = '';
+          this.setYoutube(this.youtube ?? undefined);
+        }, 3500);
+        return;
+      }
+      await api.youtubeDisconnect().catch((e) => this.toast((e as Error).message));
+    });
   }
 
   renderAccess() {
     this.els.access.hidden = !(access.canUnlock && !access.unlocked);
     this.els.lock.hidden = !access.unlocked;
+  }
+
+  setYoutube(status?: YoutubeStatus) {
+    this.youtube = status ?? null;
+    const el = this.els.yt;
+    el.hidden = !this.real || !status;
+    if (!status) return;
+    el.dataset.confirm = '';
+    el.classList.toggle('connected', status.connected);
+    el.textContent = status.connected ? `▶ YouTube: ${status.channelTitle || 'ansluten'}` : '▶ Anslut YouTube';
+    if (this.openJobId) this.openJob(this.openJobId);
   }
 
   setConnection(online: boolean, state?: State) {
@@ -181,6 +216,7 @@ export class UI {
       // Valen för riktiga klipp visas bara när man har åtkomst (inte i demoläget)
       this.real = state.mode !== 'demo';
       document.querySelectorAll<HTMLElement>('.real-only').forEach((el) => (el.hidden = !this.real));
+      this.setYoutube(state.youtube);
       if (state.mode === 'demo') {
         const series = document.querySelector<HTMLInputElement>('#new input[name="series"]');
         if (series && !series.value) series.value = 'Lilla Varför';
@@ -265,7 +301,7 @@ export class UI {
       setTimeout(() => {
         if (btn.isConnected && btn.dataset.confirm === '1') {
           btn.dataset.confirm = '';
-          btn.textContent = '🗑';
+          btn.textContent = '✕';
           btn.classList.remove('confirm');
         }
       }, 3500);
@@ -295,7 +331,7 @@ export class UI {
           <div><b>${esc(j.script?.title || j.research?.topic || j.topic || 'Letar ämne…')}</b>
           <small>${esc(j.series)} · ${j.audience === 'barn' ? '🧸 Barn' : '🧑 Vuxna'} · ${FORMAT_LABEL[j.format] || j.format}${j.clipSource === 'runway' ? ' · <span class="runway-tag">Runway</span>' : ''}${j.revisions ? ` · ${j.revisions} QC-varv` : ''}</small></div>
           <span class="status">${esc(STATUS_LABEL[j.status] || j.status)}</span>
-          ${['awaiting_approval', 'failed'].includes(j.status) ? `<button type="button" class="delete-job" data-id="${j.id}" aria-label="Radera avsnittet" title="Radera">🗑</button>` : ''}
+          ${['awaiting_approval', 'failed'].includes(j.status) ? `<button type="button" class="delete-job" data-id="${j.id}" aria-label="Radera avsnittet" title="Radera">✕</button>` : ''}
         </li>`,
       )
       .join('');
@@ -342,15 +378,29 @@ export class UI {
             <p><b>Vinkel:</b> ${esc(job.research.angle)}</p>
             <ul>${job.research.facts.map((f) => `<li>${esc(f.claim)} <small>– ${esc(f.source)}</small></li>`).join('')}</ul>
           </details>` : ''}
+        ${job.videoFile && !awaiting ? `<p class="files">🎞 Videofil: <a href="${api.fileUrl(job.id, job.videoFile)}">Ladda ner</a> (${((job.videoBytes || 0) / 1024 / 1024).toFixed(1)} MB)</p>` : ''}
         ${job.video ? `<p class="files">Filer: ${['storyboard.json', 'clips.json', 'subtitles.srt', 'voiceover.txt', ...(job.video.audioFile ? [job.video.audioFile] : []), ...(job.publish ? ['youtube-metadata.json'] : [])]
           .map((f) => `<a href="${api.fileUrl(job.id, f)}" target="_blank">${f}</a>`).join(' · ')}</p>` : ''}
-        ${job.publish ? `<p class="done">📡 Klar för YouTube (privat, ${job.publish.mode}). ${job.audience === 'barn' ? 'Markerad som Made for Kids.' : ''}</p>` : ''}
+        ${job.publish ? (job.publish.uploaded
+          ? `<p class="done">📡 Uppladdad till YouTube som <b>privat</b> video${job.publish.channelTitle ? ` på ${esc(job.publish.channelTitle)}` : ''}. <a href="${esc(job.publish.url)}" target="_blank" rel="noopener">Öppna videon</a> – gör den publik i YouTube Studio när du vill.${job.audience === 'barn' ? ' Markerad som Made for Kids.' : ''}</p>`
+          : `<p class="done">📡 Metadata klar, men inget laddades upp: ${esc(job.publish.reason || 'YouTube är inte anslutet')}.</p>`) : ''}
+        ${awaiting && this.real && job.video ? `
+          <div class="videofile">
+            <h3>Videofil för YouTube</h3>
+            ${!this.youtube?.connected
+              ? '<p class="hint">Anslut YouTube uppe till höger, så laddar YouTube Publisher upp videon automatiskt när du godkänner.</p>'
+              : !job.video.audioFile
+                ? '<p class="hint">Uppladdning kräver ElevenLabs-röst (ELEVENLABS_API_KEY och röst-ID).</p>'
+                : `<p class="hint">När du klickar Godkänn skapas videofilen automatiskt (tar ca ${job.video.durationSec} s – låt fliken vara öppen) och laddas upp som privat video${this.youtube.channelTitle ? ` till ${esc(this.youtube.channelTitle)}` : ''}.</p>`}
+            ${job.videoFile ? `<p>✓ Videofil klar (${((job.videoBytes || 0) / 1024 / 1024).toFixed(1)} MB) · <a href="${api.fileUrl(job.id, job.videoFile)}">Ladda ner</a></p>` : ''}
+            <p class="hint" id="record-status"></p>
+          </div>` : ''}
         ${awaiting ? `
           <div class="decision">
             <textarea id="feedback" rows="2" placeholder="Vad ska ändras? (krävs för att begära ändringar)"></textarea>
             <div class="row">
               <button class="secondary" id="changes">↩ Begär ändringar</button>
-              <button class="primary gold" id="approve">👑 Godkänn & publicera</button>
+              <button class="primary gold" id="approve">👑 ${this.willUpload(job) ? 'Godkänn & ladda upp till YouTube' : 'Godkänn'}</button>
             </div>
             <p class="error" id="decision-error"></p>
           </div>` : ''}
@@ -362,11 +412,20 @@ export class UI {
     if (stage && job.video) drawPoster(stage, job);
     const err = m.querySelector<HTMLElement>('#decision-error');
     m.querySelector('#approve')?.addEventListener('click', async () => {
+      const buttons = m.querySelectorAll<HTMLButtonElement>('.decision button');
       try {
+        // Ska videon till YouTube och videofilen saknas? Då skapas den automatiskt först.
+        if (this.willUpload(job) && !job.videoFile) {
+          buttons.forEach((b) => (b.disabled = true));
+          await this.record(job);
+        }
         await api.approve(job.id);
+        const uploading = this.willUpload(job);
         this.closeModal();
+        if (uploading) this.toast('YouTube Publisher laddar upp videon som privat 📡');
       } catch (e) {
         err!.textContent = (e as Error).message;
+        buttons.forEach((b) => (b.disabled = false));
       }
     });
     m.querySelector('#changes')?.addEventListener('click', async () => {
@@ -398,7 +457,38 @@ export class UI {
     if (btn) btn.textContent = '↻ Spela igen';
   }
 
+  /** Laddas videon upp till YouTube när man godkänner? */
+  private willUpload(job: Job) {
+    return this.real && Boolean(this.youtube?.connected) && Boolean(job.video?.audioFile);
+  }
+
+  /** Skapar videofilen i webbläsaren och sparar den på servern. */
+  private async record(job: Job) {
+    if (!job.video?.audioFile) throw new Error('Videon saknar röst');
+    this.player?.stop();
+    const statusEl = this.els.modal.querySelector<HTMLElement>('#record-status');
+    let rec: ReturnType<typeof recordScenes>;
+    try {
+      rec = recordScenes(job, api.fileUrl(job.id, job.video.audioFile), (file) => api.clipUrl(job.id, file), (f) => {
+        if (statusEl) statusEl.textContent = `Skapar videofilen… ${Math.round(f * 100)} %`;
+      });
+    } catch (err) {
+      throw new Error(`Webbläsaren kunde inte skapa videofilen: ${(err as Error).message}`);
+    }
+    this.recording = rec;
+    try {
+      const blob = await rec.done;
+      if (statusEl) statusEl.textContent = `Sparar videofilen (${(blob.size / 1024 / 1024).toFixed(1)} MB)…`;
+      job.videoFile = (await api.uploadVideo(job.id, blob)).videoFile;
+      if (statusEl) statusEl.textContent = 'Videofilen är klar ✓';
+    } finally {
+      this.recording = null;
+    }
+  }
+
   private closeModal() {
+    this.recording?.cancel();
+    this.recording = null;
     this.player?.stop();
     this.player = null;
     this.openJobId = null;

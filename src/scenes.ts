@@ -237,11 +237,94 @@ export function drawPoster(canvas: HTMLCanvasElement, job: Job) {
 }
 
 /** Spelar upp alla scener. Med audioUrl används den riktiga rösten (ElevenLabs), annars webbläsarens röst. */
-export function playScenes(canvas: HTMLCanvasElement, job: Job, audioUrl?: string, clipUrl?: (file: string) => string) {
+interface PlayOpts {
+  /** Färdigt ljudelement (används vid inspelning, så att ljudet kan fångas) */
+  audio?: HTMLAudioElement;
+  /** Hämta klippen med CORS – krävs för att canvasen ska kunna spelas in */
+  crossOrigin?: boolean;
+  onEnded?: () => void;
+}
+
+export function playScenes(
+  canvas: HTMLCanvasElement,
+  job: Job,
+  audioUrl?: string,
+  clipUrl?: (file: string) => string,
+  opts: PlayOpts = {},
+) {
   const clips = job.video?.runwayClips;
-  if (clips?.length && clipUrl) return playWithClips(canvas, job, clips, clipUrl, audioUrl);
-  if (audioUrl) return playWithAudio(canvas, job, audioUrl);
+  if (clips?.length && clipUrl) return playWithClips(canvas, job, clips, clipUrl, audioUrl, opts);
+  if (audioUrl) return playWithAudio(canvas, job, audioUrl, opts);
   return playWithSpeech(canvas, job);
+}
+
+/**
+ * Spelar in hela videon i webbläsaren: samma bild som förhandsvisningen (Runway-klipp eller
+ * animationer, rubriker och undertexter) plus ElevenLabs-rösten. Tar lika lång tid som videon.
+ */
+export function recordScenes(
+  job: Job,
+  audioUrl: string,
+  clipUrl: (file: string) => string,
+  onProgress: (fraction: number) => void,
+): { done: Promise<Blob>; cancel: () => void } {
+  const portrait = job.video!.aspect === '9:16';
+  const holder = document.createElement('div');
+  Object.assign(holder.style, { position: 'fixed', left: '-10000px', top: '0', width: '1px', height: '1px', overflow: 'hidden' });
+  const canvas = document.createElement('canvas');
+  canvas.width = portrait ? 720 : 1280;
+  canvas.height = portrait ? 1280 : 720;
+  holder.appendChild(canvas);
+  document.body.appendChild(holder);
+
+  const audio = new Audio();
+  audio.crossOrigin = 'anonymous';
+  audio.src = audioUrl;
+  const actx = new AudioContext();
+  const dest = actx.createMediaStreamDestination();
+  actx.createMediaElementSource(audio).connect(dest);
+  void actx.resume();
+
+  const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const types = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const mimeType = types.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: 6_000_000 });
+  const chunks: Blob[] = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+
+  let player: { stop: () => void } | null = null;
+  const timer = setInterval(() => audio.duration && onProgress(Math.min(1, audio.currentTime / audio.duration)), 500);
+  const cleanup = () => {
+    clearInterval(timer);
+    player?.stop();
+    void actx.close();
+    holder.remove();
+  };
+  let cancelled = false;
+  const done = new Promise<Blob>((resolve, reject) => {
+    rec.onstop = () => {
+      cleanup();
+      if (cancelled) reject(new Error('Inspelningen avbröts'));
+      else resolve(new Blob(chunks, { type: (rec.mimeType || mimeType || 'video/webm').split(';')[0] }));
+    };
+    rec.onerror = () => {
+      cleanup();
+      reject(new Error('Inspelningen misslyckades'));
+    };
+  });
+  rec.start(1000);
+  player = playScenes(canvas, job, audioUrl, clipUrl, {
+    audio,
+    crossOrigin: true,
+    onEnded: () => setTimeout(() => rec.state !== 'inactive' && rec.stop(), 700),
+  });
+  return {
+    done,
+    cancel() {
+      cancelled = true;
+      if (rec.state !== 'inactive') rec.stop();
+    },
+  };
 }
 
 /** Runway AI-klipp i rätt ordning, synkade med rösten (eller en klocka om rösten saknas). */
@@ -251,6 +334,7 @@ function playWithClips(
   clips: NonNullable<NonNullable<Job['video']>['runwayClips']>,
   clipUrl: (file: string) => string,
   audioUrl?: string,
+  opts: PlayOpts = {},
 ) {
   const r = createRenderer(canvas, job);
   const scenes = job.video!.scenes;
@@ -263,6 +347,7 @@ function playWithClips(
     v.muted = true;
     v.playsInline = true;
     v.preload = 'auto';
+    if (opts.crossOrigin) v.crossOrigin = 'anonymous';
     Object.assign(v.style, { position: 'absolute', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
     canvas.parentElement?.appendChild(v);
     return v;
@@ -278,8 +363,9 @@ function playWithClips(
   load(0, players[0]);
   load(1, players[1]);
 
-  const audio = audioUrl ? new Audio(audioUrl) : null;
+  const audio = opts.audio ?? (audioUrl ? new Audio(audioUrl) : null);
   const t0 = performance.now();
+  let endedFired = false;
   const now = () => (audio ? audio.currentTime : (performance.now() - t0) / 1000);
   const ended = () => (audio ? audio.ended : now() >= total);
   let stopped = false;
@@ -310,7 +396,13 @@ function playWithClips(
     const reveal = ended() ? 1 : Math.min(1, lt / Math.max(0.5, scenes[si].duration * 0.85));
     if (covered) r.drawVideo(players[active], si, lt, reveal);
     else r.draw(si, ct, lt, reveal);
-    if (ended()) r.end();
+    if (ended()) {
+      r.end();
+      if (!endedFired) {
+        endedFired = true;
+        opts.onEnded?.();
+      }
+    }
     raf = requestAnimationFrame(frame);
   };
   void audio?.play().catch(() => {});
@@ -328,7 +420,7 @@ function playWithClips(
   };
 }
 
-function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string) {
+function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string, opts: PlayOpts = {}) {
   const r = createRenderer(canvas, job);
   const scenes = job.video!.scenes;
   const starts: number[] = [];
@@ -337,9 +429,10 @@ function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string) {
     starts.push(sc.start ?? acc);
     acc = (sc.start ?? acc) + sc.duration;
   }
-  const audio = new Audio(audioUrl);
+  const audio = opts.audio ?? new Audio(audioUrl);
   let stopped = false;
   let raf = 0;
+  let endedFired = false;
   const frame = () => {
     if (stopped) return;
     const ct = audio.currentTime;
@@ -347,7 +440,13 @@ function playWithAudio(canvas: HTMLCanvasElement, job: Job, audioUrl: string) {
     while (i < scenes.length - 1 && ct >= starts[i + 1]) i++;
     const lt = ct - starts[i];
     r.draw(i, ct, lt, audio.ended ? 1 : Math.min(1, lt / Math.max(0.5, scenes[i].duration * 0.85)));
-    if (audio.ended) r.end();
+    if (audio.ended) {
+      r.end();
+      if (!endedFired) {
+        endedFired = true;
+        opts.onEnded?.();
+      }
+    }
     raf = requestAnimationFrame(frame);
   };
   void audio.play().catch(() => r.end());

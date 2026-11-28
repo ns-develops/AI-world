@@ -19,7 +19,7 @@ void api.connect(
       case 'hello':
         ui.setConnection(true, e.state);
         ui.setJobs(e.state.jobs);
-        if (e.state.log) ui.setLogs(e.state.log);
+        ui.setYoutube(e.state.youtube);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);
         break;
       case 'job':
@@ -32,6 +32,9 @@ void api.connect(
       case 'say':
         world.say(e.agent, e.text);
         ui.addLog(e.agent, e.text);
+        break;
+      case 'youtube':
+        ui.setYoutube(e.status);
         break;
       case 'job_deleted':
         ui.removeJob(e.id);
@@ -46,3 +49,17 @@ void api.connect(
 )
   .catch((err) => console.error(err))
   .finally(() => ui.renderAccess());
+
+// Tillbaka från Googles inloggning
+const yt = new URLSearchParams(location.search).get('youtube');
+if (yt) {
+  const msg: Record<string, string> = {
+    connected: 'YouTube är anslutet ✓',
+    denied: 'Du avbröt YouTube-inloggningen',
+    expired: 'Inloggningen tog för lång tid – försök igen',
+    norefresh: 'Google gav ingen varaktig behörighet – ta bort AI-World under Googles tredjepartsappar och anslut igen',
+    error: 'Något gick fel med YouTube-inloggningen',
+  };
+  setTimeout(() => ui.toast(msg[yt] || msg.error), 800);
+  history.replaceState(null, '', location.pathname);
+}

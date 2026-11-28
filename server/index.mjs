@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { bus } from './bus.mjs';
 import { config } from './config.mjs';
-import { approve, createJob, deleteJob, getJob, getState, loadJobs, requestChanges } from './orchestrator.mjs';
+import { approve, createJob, deleteJob, getJob, getState, loadJobs, requestChanges, saveVideo } from './orchestrator.mjs';
+import * as youtube from './youtube.mjs';
 import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
 
 // Bara dessa webbadresser (t.ex. din Vercel-sida) får prata med servern från en webbläsare
@@ -81,6 +82,8 @@ const JOB_FILES = {
   'storyboard.json': 'application/json; charset=utf-8',
   'clips.json': 'application/json; charset=utf-8',
   'voice.mp3': 'audio/mpeg',
+  'video.mp4': 'video/mp4',
+  'video.webm': 'video/webm',
   'youtube-metadata.json': 'application/json; charset=utf-8',
 };
 const STATIC_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -96,6 +99,15 @@ const server = http.createServer(async (req, res) => {
         return res.end();
       }
       if (req.method === 'GET' && p === '/api/config') return json(res, 200, { locked });
+      // Google skickar tillbaka hit efter inloggningen (skyddas av en engångskod, "state")
+      if (req.method === 'GET' && p === '/api/youtube/callback') {
+        const to = await youtube.handleCallback(url).catch((err) => {
+          console.error('[youtube]', err);
+          return null;
+        });
+        res.writeHead(302, { location: to || '/' });
+        return res.end();
+      }
       if (!originOk) return json(res, 403, { error: 'Otillåten webbadress' });
       if (req.method === 'POST' && p === '/api/unlock') {
         const body = await readBody(req);
@@ -106,7 +118,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && p === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-      res.write(`data: ${JSON.stringify({ type: 'hello', state: getState() })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'hello', state: await getState() })}\n\n`);
       clients.add(res);
       const keepAlive = setInterval(() => res.write(': ping\n\n'), 15000);
       req.on('close', () => {
@@ -115,7 +127,7 @@ const server = http.createServer(async (req, res) => {
       });
       return;
     }
-    if (req.method === 'GET' && p === '/api/state') return json(res, 200, getState());
+    if (req.method === 'GET' && p === '/api/state') return json(res, 200, await getState());
     if (req.method === 'POST' && p === '/api/jobs') {
       const body = await readBody(req);
       takeQuota();
@@ -127,7 +139,16 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    let m = p.match(/^\/api\/jobs\/([\w-]+)\/delete$/);
+    if (req.method === 'GET' && p === '/api/youtube/connect') {
+      res.writeHead(302, { location: youtube.authUrl() });
+      return res.end();
+    }
+    if (req.method === 'POST' && p === '/api/youtube/disconnect') return json(res, 200, await youtube.disconnect());
+
+    let m = p.match(/^\/api\/jobs\/([\w-]+)\/video$/);
+    if (req.method === 'POST' && m) return json(res, 200, await saveVideo(m[1], req));
+
+    m = p.match(/^\/api\/jobs\/([\w-]+)\/delete$/);
     if (req.method === 'POST' && m) return json(res, 200, await deleteJob(m[1]));
 
     m = p.match(/^\/api\/jobs\/([\w-]+)\/(approve|changes)$/);
@@ -166,8 +187,10 @@ const server = http.createServer(async (req, res) => {
       const type = JOB_FILES[m[2]];
       const file = job && type ? path.join(job.dir, m[2]) : null;
       if (!file || !existsSync(file)) return json(res, 404, { error: 'Filen finns inte än' });
-      res.writeHead(200, { 'content-type': type });
-      return res.end(await readFile(file));
+      const { size } = await stat(file);
+      const download = m[2].startsWith('video.') ? { 'content-disposition': `attachment; filename="${m[1]}-${m[2]}"` } : {};
+      res.writeHead(200, { 'content-type': type, 'content-length': size, ...download });
+      return createReadStream(file).pipe(res);
     }
 
     // Produktionsläge: servera den byggda three.js-världen från dist/
@@ -196,4 +219,5 @@ server.listen(config.port, HOST, () => {
   console.log(`🌍 AI-World-servern körs på http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${config.port} – ${mode}`);
   console.log(`   Projektmapp: ${ROOT}`);
   console.log(`   Avsnitt sparas i: ${config.outputDir} (${loaded} inlästa)`);
+  if (youtube.configured()) console.log(`   YouTube: inställt – omdirigerings-adress för Google: ${youtube.redirectUri()}`);
 });

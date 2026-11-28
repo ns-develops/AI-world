@@ -101,6 +101,14 @@ export const api = {
   requestChanges: (id: string, feedback: string) =>
     demo ? runDemo((d) => d.requestChanges(id, feedback)) : post<Job>(`/api/jobs/${id}/changes`, { feedback }),
   deleteJob: (id: string) => (demo ? runDemo((d) => d.deleteJob(id)) : post<{ ok: boolean }>(`/api/jobs/${id}/delete`, {})),
+  async uploadVideo(id: string, blob: Blob) {
+    const res = await fetch(`${BASE}/api/jobs/${id}/video`, { method: 'POST', headers: { 'content-type': blob.type, ...authHeaders() }, body: blob });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Kunde inte spara videofilen');
+    return data as Job;
+  },
+  youtubeConnectUrl: () => `${BASE}/api/youtube/connect${token ? `?token=${encodeURIComponent(token)}` : ''}`,
+  youtubeDisconnect: () => post<unknown>('/api/youtube/disconnect', {}),
   clipUrl: (id: string, file: string) => `${BASE}/api/jobs/${id}/clips/${file}${token ? `?token=${encodeURIComponent(token)}` : ''}`,
   fileUrl: (id: string, name: string) =>
     demo ? demo.fileUrl(id, name) : `${BASE}/api/jobs/${id}/files/${name}${token ? `?token=${encodeURIComponent(token)}` : ''}`,
