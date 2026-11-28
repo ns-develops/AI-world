@@ -46,6 +46,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 label[hidden] { display: none; }
 .pill.offline { color: #c0392b; }
 .nav-hint { color: var(--muted); }
+.legal { margin: 6px 0 0; font-size: 10px; text-align: center; opacity: 0.55; }
+.legal a { color: var(--muted); text-decoration: none; }
+.legal a:hover { text-decoration: underline; }
 .nav-hint .mob { display: none; }
 .approve-pill { background: var(--gold); font-weight: 600; cursor: pointer; animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { transform: scale(1.05); } }

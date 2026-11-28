@@ -96,6 +96,7 @@ export class UI {
             </label>
             <button class="primary" type="submit">▶ Starta produktion</button>
             <p class="error" id="form-error"></p>
+            <p class="legal"><a href="/privacy.html" target="_blank">Integritet</a> · <a href="/terms.html" target="_blank">Villkor</a></p>
           </form>
         </section>
         <section class="card" data-tab="jobs">
