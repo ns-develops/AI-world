@@ -134,12 +134,11 @@ export async function voice(job, ctx) {
   // En röst per målgrupp och språk, t.ex. ELEVENLABS_VOICE_ID_KIDS_SV. Faller tillbaka på ELEVENLABS_VOICE_ID_KIDS.
   const base = `ELEVENLABS_VOICE_ID_${kids ? 'KIDS' : 'ADULTS'}`;
   const varName = `${base}_${job.language === 'en' ? 'EN' : 'SV'}`;
-  // Flera röster går att ange kommaseparerat. Varje serie får alltid samma röst (vald utifrån serienamnet).
+  // Flera röster går att ange kommaseparerat.
   const voices = (process.env[varName] || process.env[base] || '').split(',').map((v) => v.trim()).filter(Boolean);
   if (!voices.length) throw new Error(`Saknar ${varName} – lägg in ett röst-ID från ElevenLabs`);
-  let hash = 0;
-  for (const ch of job.series.toLowerCase()) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
-  const voiceId = voices[hash % voices.length];
+  // Första röst-ID:t i listan är alltid berättaren. Resten går till figurerna i dialogläge, i tur och ordning.
+  const voiceId = voices[0];
   // Dialog: varje figur får sitt eget röst-ID från rollistan, annars en annan röst ur listan än berättaren
   // Figurer utan eget röst-ID får i första hand röster som varken berättaren eller andra figurer använder
   const used = new Set([voiceId, ...(job.cast || []).map((c) => c.voiceId).filter(Boolean)]);
