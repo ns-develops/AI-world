@@ -131,7 +131,7 @@ export class DemoEngine {
   deleteJob(id: string) {
     const job = this.jobs.get(id);
     if (!job) throw new Error('Avsnittet finns inte');
-    if (!['awaiting_approval', 'failed'].includes(job.status)) {
+    if (!['awaiting_approval', 'failed', 'published'].includes(job.status)) {
       throw new Error('Avsnittet kan inte raderas medan agenterna jobbar med det');
     }
     this.jobs.delete(id);

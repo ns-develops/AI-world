@@ -315,12 +315,12 @@ export function requestChanges(id, feedback) {
 }
 
 // Avsnitt du inte är nöjd med kan raderas innan de publiceras (inte medan agenterna jobbar)
-const DELETABLE = new Set(['awaiting_approval', 'failed']);
+const DELETABLE = new Set(['awaiting_approval', 'failed', 'published']);
 
 export async function deleteJob(id) {
   const job = jobs.get(id);
   if (!job) throw new Error('Avsnittet finns inte');
-  if (job.status === 'published' || job.status === 'publishing') throw new Error('Publicerade avsnitt kan inte raderas här');
+  if (job.status === 'publishing') throw new Error('Avsnittet laddas upp just nu – vänta tills det är klart');
   if (!DELETABLE.has(job.status)) throw new Error('Avsnittet kan inte raderas medan agenterna jobbar med det');
   jobs.delete(id);
   await rm(job.dir, { recursive: true, force: true });

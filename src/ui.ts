@@ -359,7 +359,7 @@ export class UI {
   private async confirmDelete(btn: HTMLButtonElement) {
     const id = btn.dataset.id!;
     const job = this.jobs.get(id);
-    if (job && !['awaiting_approval', 'failed'].includes(job.status)) return;
+    if (job && !['awaiting_approval', 'failed', 'published'].includes(job.status)) return;
     if (btn.dataset.confirm !== '1') {
       btn.dataset.confirm = '1';
       btn.textContent = 'Radera?';
@@ -397,7 +397,7 @@ export class UI {
           <div><b>${esc(j.script?.title || j.research?.topic || j.topic || 'Letar ämne…')}</b>
           <small>${esc(j.series)} · ${j.audience === 'barn' ? '🧸 Barn' : '🧑 Vuxna'} · ${FORMAT_LABEL[j.format] || j.format}${j.clipSource === 'runway' ? ' · <span class="runway-tag">Runway</span>' : ''}${j.revisions ? ` · ${j.revisions} QC-varv` : ''}</small></div>
           <span class="status">${esc(STATUS_LABEL[j.status] || j.status)}</span>
-          ${['awaiting_approval', 'failed'].includes(j.status) ? `<button type="button" class="delete-job" data-id="${j.id}" aria-label="Radera avsnittet" title="Radera">✕</button>` : ''}
+          ${['awaiting_approval', 'failed', 'published'].includes(j.status) ? `<button type="button" class="delete-job" data-id="${j.id}" aria-label="Radera avsnittet" title="Radera">✕</button>` : ''}
         </li>`,
       )
       .join('');
