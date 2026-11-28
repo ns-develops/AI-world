@@ -64,9 +64,7 @@ export class UI {
           <form id="new">
             <label>Serie<input name="series" required maxlength="80" placeholder="t.ex. Lilla Varför" /></label>
             <div class="row">
-              <label>Målgrupp
-                <select name="audience"><option value="barn">Barn</option><option value="vuxna">Vuxna</option></select>
-              </label>
+              <input type="hidden" name="audience" value="barn" />
               <label>Format
                 <select name="format"><option value="short">Shorts</option></select>
               </label>
@@ -151,7 +149,6 @@ export class UI {
     const fillCast = () => this.prefillCast(form, seriesInput.value);
     seriesInput.addEventListener('change', fillCast);
     fillCast(); // standardfigurerna från början
-    (form.elements.namedItem('audience') as HTMLSelectElement).addEventListener('change', fillCast);
     this.els.pending.addEventListener('click', () => {
       const job = [...this.jobs.values()].find((j) => j.status === 'awaiting_approval');
       if (job) this.openJob(job.id);
@@ -278,7 +275,7 @@ export class UI {
 
   /** Samma serie = samma rollista: fyll i figurerna från seriens senaste avsnitt. */
   private prefillCast(form: HTMLFormElement, series: string) {
-    const audience = (form.elements.namedItem('audience') as HTMLSelectElement).value;
+    const audience = (form.elements.namedItem('audience') as HTMLInputElement).value;
     const last = [...this.jobs.values()]
       .filter((j) => j.series.toLowerCase() === series.trim().toLowerCase() && j.audience === audience && j.cast?.length)
       .sort((a, b) => b.createdAt - a.createdAt)[0];

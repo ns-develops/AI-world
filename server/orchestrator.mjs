@@ -197,7 +197,7 @@ async function produceFromScript(job) {
 export function createJob(input) {
   const series = String(input.series || '').trim().slice(0, 80);
   if (!series) throw new Error('Ange ett serienamn');
-  const audience = input.audience === 'barn' ? 'barn' : 'vuxna';
+  const audience = 'barn'; // bara barnserier för nu
   const id = randomUUID().slice(0, 8);
   const job = {
     id,
