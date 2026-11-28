@@ -8,6 +8,7 @@ const STATION_RADIUS = 15;
 const ROAD_RADIUS = 10.5;
 const WALK_TIME = 2.2;
 const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "Commercial Content Creator"
+const BEACH: [number, number, number] = [-6, 0, -54]; // liten strand med skyskrapor
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 type Task =
@@ -69,6 +70,8 @@ export class World {
   private stars!: THREE.Points;
   private moon!: THREE.Mesh;
   private boat!: THREE.Group;
+  private cityLights: THREE.MeshStandardMaterial[] = [];
+  private beachTip?: THREE.Mesh;
   private readonly sky = { day: new THREE.Color(0xbfe6ff), night: new THREE.Color(0x0b1030) };
   private readonly water = { day: new THREE.Color(0x6cc4f0), night: new THREE.Color(0x173458) };
   private readonly sunColor = { day: new THREE.Color(0xfff3dc), night: new THREE.Color(0x8fa6ff) };
@@ -190,6 +193,7 @@ export class World {
 
     this.buildDock(s);
     this.buildSecondIsland(s, new THREE.Vector3(...ISLAND2));
+    this.buildBeach(s, new THREE.Vector3(...BEACH));
 
     // Moln
     const cloudMat = mat(0xffffff, { roughness: 1, transparent: true });
@@ -279,6 +283,83 @@ export class World {
       const a = (i / 10) * Math.PI * 2 + 0.3;
       g.add(mesh(new THREE.IcosahedronGeometry(0.6, 0), bush, Math.cos(a) * 6.5, 0.4, Math.sin(a) * 6.5));
     }
+  }
+
+  // ---------- Liten strand med skyskrapor ----------
+  private buildBeach(s: THREE.Scene, center: THREE.Vector3) {
+    const g = new THREE.Group();
+    g.position.copy(center);
+    s.add(g);
+
+    // Sandön med en grön fläck där husen står
+    g.add(mesh(new THREE.CylinderGeometry(12, 13, 2.2, 48), mat(0xf2dfa6), 0, -1.1, 0));
+    g.add(mesh(new THREE.CylinderGeometry(6.5, 7, 0.3, 40), mat(0x9ad46b), -1.5, 0.05, -2.5));
+
+    // Fönster som en textur – lyser på kvällen
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 128;
+    const cx = canvas.getContext('2d')!;
+    cx.fillStyle = '#000';
+    cx.fillRect(0, 0, 64, 128);
+    for (let y = 6; y < 124; y += 12)
+      for (let x = 6; x < 60; x += 14) {
+        cx.fillStyle = Math.random() < 0.7 ? '#ffe9a8' : '#2a2a2a';
+        cx.fillRect(x, y, 8, 6);
+      }
+    const windows = new THREE.CanvasTexture(canvas);
+    windows.colorSpace = THREE.SRGBColorSpace;
+
+    const towers: [number, number, number, number, number][] = [
+      // x, z, bredd, höjd, färg
+      [-3.5, -4, 2.6, 14, 0x9fb8d8],
+      [0, -5, 2.2, 18, 0x7f9cc2],
+      [-6, -1.5, 2.2, 10, 0xc9d3e3],
+      [2.5, -2.2, 2, 11, 0xa7c4d9],
+      [-1.5, -1, 1.8, 7.5, 0xdfe6f0],
+      [-4.5, -6.5, 2, 9, 0xb6c6dc],
+    ];
+    for (const [x, z, w, h, color] of towers) {
+      const tex = windows.clone();
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(Math.max(1, Math.round(w / 1.2)), Math.max(1, Math.round(h / 3)));
+      tex.needsUpdate = true;
+      const m = mat(color, { roughness: 0.35, metalness: 0.3, emissive: 0xffd27a, emissiveMap: tex, emissiveIntensity: 0.15 });
+      this.cityLights.push(m);
+      g.add(mesh(new THREE.BoxGeometry(w, h, w), m, x, h / 2, z));
+      g.add(mesh(new THREE.BoxGeometry(w * 0.6, 0.6, w * 0.6), mat(0x5a6478), x, h + 0.3, z)); // tak
+    }
+    // antenn med blinkande lampa på det högsta huset
+    g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), mat(0x5a6478), 0, 19.8, -5));
+    const tip = mesh(new THREE.SphereGeometry(0.18, 10, 10), mat(0xff4d5e, { emissive: 0xff4d5e, emissiveIntensity: 1.5 }), 0, 21, -5);
+    this.beachTip = tip;
+    g.add(tip);
+
+    // Palmer och parasoller längs stranden mot kameran
+    const trunk = mat(0x9a6a44);
+    const leaf = mat(0x4fae52, { flatShading: true, side: THREE.DoubleSide });
+    for (const a of [0.5, 1.1, 2.2, 2.8, -0.3]) {
+      const palm = new THREE.Group();
+      const r = 9.5;
+      palm.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      palm.add(mesh(new THREE.CylinderGeometry(0.14, 0.22, 3.2, 6), trunk, 0, 1.6, 0));
+      for (let i = 0; i < 6; i++) {
+        const l = mesh(new THREE.ConeGeometry(0.35, 2.2, 4), leaf, 0, 3.2, 0);
+        l.rotation.set(Math.PI / 2.6, (i / 6) * Math.PI * 2, 0, 'YXZ');
+        l.translateY(1);
+        palm.add(l);
+      }
+      palm.rotation.z = (Math.random() - 0.5) * 0.25;
+      g.add(palm);
+    }
+    const colors = [0xff6b6b, 0xffd43b, 0x4dabf7, 0xff6fb5];
+    [1.4, 1.75, 0.85, 2.05].forEach((a, i) => {
+      const x = Math.cos(a) * 7.5;
+      const z = Math.sin(a) * 7.5;
+      g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.8, 6), mat(0xffffff), x, 0.9, z));
+      g.add(mesh(new THREE.ConeGeometry(1.1, 0.5, 10), mat(colors[i]), x, 1.95, z));
+      g.add(mesh(new THREE.BoxGeometry(0.7, 0.05, 1.4), mat(0xffffff), x + 0.9, 0.08, z)); // handduk/solstol
+    });
   }
 
   // ---------- Brygga och båt ----------
@@ -720,6 +801,10 @@ export class World {
     this.stars.rotation.y += dt * 0.004;
     (this.moon.material as THREE.MeshBasicMaterial).opacity = n;
     this.moon.visible = n > 0.01;
+
+    // Skyskraporna på stranden tänder fönstren på kvällen
+    for (const m of this.cityLights) m.emissiveIntensity = 0.15 + n * 1.6;
+    if (this.beachTip) (this.beachTip.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.sin(t * 3) > 0 ? 2 : 0.2;
 
     // Stationerna lyser svagt på kvällen så att de syns i mörkret
     for (const [id, st] of this.stations) {
