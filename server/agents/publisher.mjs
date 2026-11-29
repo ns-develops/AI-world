@@ -17,7 +17,7 @@ export async function run(job, ctx) {
       defaultAudioLanguage: job.language,
     },
     status: {
-      privacyStatus: 'private', // laddas alltid upp privat först
+      privacyStatus: job.privacy === 'public' ? 'public' : 'private', // väljs av CEO när avsnittet godkänns (standard: privat)
       selfDeclaredMadeForKids: job.audience === 'barn',
       containsSyntheticMedia: true, // AI-genererat innehåll ska märkas
     },
@@ -34,9 +34,11 @@ export async function run(job, ctx) {
     return { uploaded: false, mode: 'metadata', reason: why, metadataFile: 'youtube-metadata.json', privacyStatus: 'private' };
   }
 
-  ctx.say(`Laddar upp till YouTube${yt.channelTitle ? ` (${yt.channelTitle})` : ''} som privat video…`);
+  const privacy = metadata.status.privacyStatus;
+  const label = privacy === 'public' ? 'offentlig' : 'privat';
+  ctx.say(`Laddar upp till YouTube${yt.channelTitle ? ` (${yt.channelTitle})` : ''} som ${label} video…`);
   const videoId = await youtube.uploadVideo(file, metadata);
   const url = `https://youtu.be/${videoId}`;
-  ctx.say(`Uppladdad som privat video! ${url}`);
-  return { uploaded: true, mode: 'youtube', videoId, url, privacyStatus: 'private', channelTitle: yt.channelTitle };
+  ctx.say(`Uppladdad som ${label} video! ${url}`);
+  return { uploaded: true, mode: 'youtube', videoId, url, privacyStatus: privacy, channelTitle: yt.channelTitle };
 }

@@ -252,14 +252,15 @@ function ceoIdleIfDone() {
   setStatus('ceo', waiting ? 'waiting' : 'idle', null);
 }
 
-export function approve(id) {
+export function approve(id, privacy) {
   const job = getAwaiting(id);
+  job.privacy = privacy === 'public' ? 'public' : 'private';
   update(job, { status: 'publishing' });
   ceoIdleIfDone();
   (async () => {
     try {
-      emit({ type: 'say', agent: 'ceo', text: `Godkänt: "${job.script.title}" 👑`, jobId: id });
-      logEntry(job, { ts: Date.now(), agent: 'ceo', text: `Godkänt: "${job.script.title}" 👑` });
+      emit({ type: 'say', agent: 'ceo', text: `Godkänt: "${job.script.title}"`, jobId: id });
+      logEntry(job, { ts: Date.now(), agent: 'ceo', text: `Godkänt: "${job.script.title}"` });
       await handoff('ceo', 'publisher', job, 'godkänd video');
       job.publish = await step(job, 'publisher', publisher);
       update(job, { status: 'published' });
@@ -271,9 +272,10 @@ export function approve(id) {
 }
 
 /** Godkänt avsnitt som inte kom upp på YouTube (t.ex. för att YouTube inte var anslutet) – försök igen. */
-export function retryUpload(id) {
+export function retryUpload(id, privacy) {
   const job = jobs.get(id);
   if (!job) throw new Error('Avsnittet finns inte');
+  job.privacy = privacy === 'public' ? 'public' : 'private';
   if (job.status !== 'published' || job.publish?.uploaded) throw new Error('Avsnittet är redan uppladdat eller inte godkänt');
   update(job, { status: 'publishing' });
   (async () => {

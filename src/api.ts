@@ -120,10 +120,11 @@ export interface JarvisBrief {
 export const api = {
   jarvis: () => request<JarvisBrief>('/api/jarvis', { method: 'POST' }, 90000),
   createJob: (input: JobInput) => (demo ? runDemo((d) => d.createJob(input)) : post<Job>('/api/jobs', input)),
-  approve: (id: string) => (demo ? runDemo((d) => d.approve(id)) : post<Job>(`/api/jobs/${id}/approve`, {})),
+  approve: (id: string, privacy: 'private' | 'public' = 'private') =>
+    demo ? runDemo((d) => d.approve(id)) : post<Job>(`/api/jobs/${id}/approve`, { privacy }),
   requestChanges: (id: string, feedback: string) =>
     demo ? runDemo((d) => d.requestChanges(id, feedback)) : post<Job>(`/api/jobs/${id}/changes`, { feedback }),
-  retryUpload: (id: string) => post<Job>(`/api/jobs/${id}/upload`, {}),
+  retryUpload: (id: string, privacy: 'private' | 'public' = 'private') => post<Job>(`/api/jobs/${id}/upload`, { privacy }),
   deleteJob: (id: string) => (demo ? runDemo((d) => d.deleteJob(id)) : post<{ ok: boolean }>(`/api/jobs/${id}/delete`, {})),
   async uploadVideo(id: string, blob: Blob) {
     const res = await fetch(`${BASE}/api/jobs/${id}/video`, { method: 'POST', headers: { 'content-type': blob.type, ...authHeaders() }, body: blob });

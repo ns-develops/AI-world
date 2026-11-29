@@ -155,12 +155,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && m) return json(res, 200, await deleteJob(m[1]));
 
     m = p.match(/^\/api\/jobs\/([\w-]+)\/upload$/);
-    if (req.method === 'POST' && m) return json(res, 200, retryUpload(m[1]));
+    if (req.method === 'POST' && m) return json(res, 200, retryUpload(m[1], (await readBody(req)).privacy));
 
     m = p.match(/^\/api\/jobs\/([\w-]+)\/(approve|changes)$/);
     if (req.method === 'POST' && m) {
       const body = await readBody(req);
-      if (m[2] === 'approve') return json(res, 200, approve(m[1]));
+      if (m[2] === 'approve') return json(res, 200, approve(m[1], body.privacy));
       takeQuota();
       try {
         return json(res, 200, requestChanges(m[1], body.feedback));

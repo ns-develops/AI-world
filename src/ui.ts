@@ -42,7 +42,7 @@ export class UI {
       <header class="topbar">
         <div class="brand">🌍 <b>AI-World</b></div>
         <div class="pill" id="mode">ansluter…</div>
-        <button class="pill approve-pill" id="pending" hidden>👑 <span></span> väntar på dig</button>
+        <button class="pill approve-pill" id="pending" hidden><span></span> väntar på dig</button>
         <form class="access" id="access" hidden autocomplete="off">
           <input type="password" name="code" placeholder="Åtkomstkod" aria-label="Åtkomstkod" autocomplete="off" />
           <button type="submit">Lås upp</button>
@@ -265,7 +265,7 @@ export class UI {
     this.jobs.set(job.id, job);
     this.renderJobs();
     if (this.openJobId === job.id && prev?.status !== job.status) this.openJob(job.id);
-    if (job.status === 'awaiting_approval' && prev?.status !== 'awaiting_approval') this.toast(`👑 "${job.script?.title}" väntar på ditt godkännande`);
+    if (job.status === 'awaiting_approval' && prev?.status !== 'awaiting_approval') this.toast(`"${job.script?.title}" väntar på ditt godkännande`);
   }
 
   private readCast(data: Record<string, string>) {
@@ -453,10 +453,10 @@ export class UI {
         ${job.video ? `<p class="files">Filer: ${['storyboard.json', 'clips.json', 'subtitles.srt', 'voiceover.txt', ...(job.video.audioFile ? [job.video.audioFile] : []), ...(job.publish ? ['youtube-metadata.json'] : [])]
           .map((f) => `<a href="${api.fileUrl(job.id, f)}" target="_blank">${f}</a>`).join(' · ')}</p>` : ''}
         ${job.publish ? (job.publish.uploaded
-          ? `<p class="done">📡 Uppladdad till YouTube som <b>privat</b> video${job.publish.channelTitle ? ` på ${esc(job.publish.channelTitle)}` : ''}. <a href="${esc(job.publish.url)}" target="_blank" rel="noopener">Öppna videon</a> – gör den publik i YouTube Studio när du vill.${job.audience === 'barn' ? ' Markerad som Made for Kids.' : ''}</p>`
+          ? `<p class="done">📡 Uppladdad till YouTube som <b>${job.publish.privacyStatus === 'public' ? 'offentlig' : 'privat'}</b> video${job.publish.channelTitle ? ` på ${esc(job.publish.channelTitle)}` : ''}. <a href="${esc(job.publish.url)}" target="_blank" rel="noopener">Öppna videon</a>${job.publish.privacyStatus === 'public' ? '' : ' – gör den publik i YouTube Studio när du vill.'}${job.audience === 'barn' ? ' Markerad som Made for Kids.' : ''}</p>`
           : `<p class="done">📡 Metadata klar, men inget laddades upp: ${esc(job.publish.reason || 'YouTube är inte anslutet')}.</p>
             ${this.real && job.status === 'published' ? (this.willUpload(job)
-              ? `<div class="decision"><p class="hint" id="record-status"></p><button class="primary gold" id="retry-upload">📡 Ladda upp till YouTube nu</button><p class="error" id="retry-error"></p></div>`
+              ? `<div class="decision"><p class="hint" id="record-status"></p><select id="retry-privacy" class="privacy" aria-label="Synlighet på YouTube"><option value="private">Privat</option><option value="public">Offentlig</option></select> <button class="primary gold" id="retry-upload">📡 Ladda upp till YouTube nu</button><p class="error" id="retry-error"></p></div>`
               : `<p class="hint">${!this.youtube?.connected ? 'Anslut YouTube uppe till höger, öppna avsnittet igen och ladda upp därifrån.' : 'Uppladdning kräver ElevenLabs-röst.'}</p>`) : ''}`) : ''}
         ${awaiting && this.real && job.video ? `
           <div class="videofile">
@@ -465,7 +465,7 @@ export class UI {
               ? '<p class="hint">Anslut YouTube uppe till höger, så laddar YouTube Publisher upp videon automatiskt när du godkänner.</p>'
               : !job.video.audioFile
                 ? '<p class="hint">Uppladdning kräver ElevenLabs-röst (ELEVENLABS_API_KEY och röst-ID).</p>'
-                : `<p class="hint">När du klickar Godkänn skapas videofilen automatiskt (tar ca ${job.video.durationSec} s – låt fliken vara öppen) och laddas upp som privat video${this.youtube.channelTitle ? ` till ${esc(this.youtube.channelTitle)}` : ''}.</p>`}
+                : `<p class="hint">När du klickar Godkänn skapas videofilen automatiskt (tar ca ${job.video.durationSec} s – låt fliken vara öppen) och laddas upp som privat eller offentlig video – välj nedan${this.youtube.channelTitle ? ` till ${esc(this.youtube.channelTitle)}` : ''}.</p>`}
             ${job.videoFile ? `<p>✓ Videofil klar (${((job.videoBytes || 0) / 1024 / 1024).toFixed(1)} MB) · <a href="${api.fileUrl(job.id, job.videoFile)}">Ladda ner</a></p>` : ''}
             <p class="hint" id="record-status"></p>
           </div>` : ''}
@@ -474,7 +474,8 @@ export class UI {
             <textarea id="feedback" rows="2" placeholder="Vad ska ändras? (krävs för att begära ändringar)"></textarea>
             <div class="row">
               <button class="secondary" id="changes">↩ Begär ändringar</button>
-              <button class="primary gold" id="approve">👑 ${this.willUpload(job) ? 'Godkänn & ladda upp till YouTube' : 'Godkänn'}</button>
+              ${this.willUpload(job) ? `<select id="privacy" class="privacy" aria-label="Synlighet på YouTube"><option value="private">Privat</option><option value="public">Offentlig</option></select>` : ''}
+              <button class="primary gold" id="approve">${this.willUpload(job) ? 'Godkänn & ladda upp till YouTube' : 'Godkänn'}</button>
             </div>
             <p class="error" id="decision-error"></p>
           </div>` : ''}
@@ -493,10 +494,11 @@ export class UI {
           buttons.forEach((b) => (b.disabled = true));
           await this.record(job);
         }
-        await api.approve(job.id);
+        const privacy = (m.querySelector<HTMLSelectElement>('#privacy')?.value === 'public' ? 'public' : 'private') as 'private' | 'public';
+        await api.approve(job.id, privacy);
         const uploading = this.willUpload(job);
         this.closeModal();
-        if (uploading) this.toast('YouTube Publisher laddar upp videon som privat 📡');
+        if (uploading) this.toast(`YouTube Publisher laddar upp videon som ${privacy === 'public' ? 'offentlig' : 'privat'} 📡`);
       } catch (e) {
         err!.textContent = (e as Error).message;
         buttons.forEach((b) => (b.disabled = false));
@@ -508,9 +510,10 @@ export class UI {
       btn.disabled = true;
       try {
         if (!job.videoFile) await this.record(job);
-        await api.retryUpload(job.id);
+        const privacy = (m.querySelector<HTMLSelectElement>('#retry-privacy')?.value === 'public' ? 'public' : 'private') as 'private' | 'public';
+        await api.retryUpload(job.id, privacy);
         this.closeModal();
-        this.toast('YouTube Publisher laddar upp videon som privat 📡');
+        this.toast(`YouTube Publisher laddar upp videon som ${privacy === 'public' ? 'offentlig' : 'privat'} 📡`);
       } catch (e) {
         rerr!.textContent = (e as Error).message;
         btn.disabled = false;

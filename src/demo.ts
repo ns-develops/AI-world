@@ -103,7 +103,7 @@ export class DemoEngine {
     this.update(job, { status: 'publishing' });
     this.ceoIdleIfDone();
     void (async () => {
-      this.say('ceo', `Godkänt: "${job.script!.title}" 👑`);
+      this.say('ceo', `Godkänt: "${job.script!.title}"`);
       await this.handoff('ceo', 'publisher', job, 'godkänd video');
       job.publish = await this.step(job, 'publisher', () => this.publisher(job));
       this.update(job, { status: 'published' });
