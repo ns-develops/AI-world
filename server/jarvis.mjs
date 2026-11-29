@@ -64,8 +64,13 @@ async function briefingText(stats, est) {
       prompt: JSON.stringify(data),
       maxTokens: 400,
     });
-    const clean = text.trim();
-    return clean.startsWith('Good Morning Sunshine!') ? clean : `Good Morning Sunshine! ${clean}`;
+    let clean = text.trim();
+    if (!clean.startsWith('Good Morning Sunshine!')) clean = `Good Morning Sunshine! ${clean}`;
+    // Intäkten ska alltid sägas – lägg till den om Claude hoppade över den
+    if (!/\$\s?\d|revenue|dollars?/i.test(clean)) {
+      clean += ` By my own estimate, that could be around ${usd(est.low)} to ${usd(est.high)} in revenue${est.monetizable ? '' : ' once the channel is monetized'}.`;
+    }
+    return clean;
   } catch {
     return templateBriefing(stats, est);
   }
