@@ -15,6 +15,29 @@ interface Recognition {
   abort(): void;
 }
 type RecognitionCtor = new () => Recognition;
+
+/** 0,05 s tystnad som WAV – spelas i klicket för att låsa upp ljudet på iPhone. */
+const SILENT_WAV = (() => {
+  const n = 400;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const str = (o: number, t: string) => [...t].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + n * 2, true);
+  str(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 16000, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  str(36, 'data');
+  v.setUint32(40, n * 2, true);
+  let bin = '';
+  new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)));
+  return `data:audio/wav;base64,${btoa(bin)}`;
+})();
 const SpeechRec: RecognitionCtor | undefined =
   (window as unknown as { SpeechRecognition?: RecognitionCtor }).SpeechRecognition ||
   (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition;
@@ -40,6 +63,9 @@ export class Jarvis {
   private silentRounds = 0;
   private history: { role: 'user' | 'jarvis'; text: string }[] = [];
   private closeTimer = 0;
+  private lastAudio = '';
+  private speaking = false;
+  private micOk = false;
 
   constructor(root: HTMLElement) {
     this.dot = document.createElement('button');
@@ -76,6 +102,7 @@ export class Jarvis {
     this.overlay.querySelector('.jarvis-close')!.addEventListener('click', () => this.hide());
     this.overlay.querySelector('.jarvis-replay')!.addEventListener('click', () => {
       this.stopListening();
+      this.unlock();
       this.play(this.lastText, undefined, () => this.listen());
     });
     this.overlay.addEventListener('click', (e) => e.target === this.overlay && this.hide());
@@ -108,9 +135,8 @@ export class Jarvis {
     this.statsEl.innerHTML = '';
     (this.overlay.querySelector('.jarvis-replay') as HTMLElement).hidden = true;
     this.loop();
-    // Ljudet måste skapas direkt efter klicket, annars blockerar webbläsaren uppspelningen
-    this.actx ??= new AudioContext();
-    void this.actx.resume();
+    // Ljud och mikrofon måste låsas upp direkt i klicket, annars blockerar webbläsaren (särskilt på iPhone)
+    this.unlock();
     try {
       const brief = await api.jarvis();
       if (!this.open) return;
@@ -152,23 +178,24 @@ export class Jarvis {
       if (this.open) onDone?.();
     };
     const replay = this.overlay.querySelector('.jarvis-replay') as HTMLElement;
-    if (audioB64 || this.audio?.src) {
-      const a = new Audio(audioB64 ? `data:audio/mpeg;base64,${audioB64}` : this.audio!.src);
-      this.audio = a;
-      if (this.actx) {
-        try {
-          const src = this.actx.createMediaElementSource(a);
-          this.analyser = this.actx.createAnalyser();
-          this.analyser.fftSize = 256;
-          src.connect(this.analyser);
-          this.analyser.connect(this.actx.destination);
-        } catch {
-          this.analyser = null;
-        }
-      }
+    if (audioB64) this.lastAudio = `data:audio/mpeg;base64,${audioB64}`;
+    else if (audioB64 === null) this.lastAudio = '';
+    if (this.lastAudio) {
+      // Samma ljudelement hela tiden: det låstes upp när du tryckte på ljuspunkten (krävs på iPhone)
+      const a = this.player();
+      a.src = this.lastAudio;
+      this.speaking = true;
       replay.hidden = true;
-      a.onended = done;
-      void a.play().catch(done);
+      a.onended = () => {
+        this.speaking = false;
+        done();
+      };
+      void a.play().catch(() => {
+        this.speaking = false;
+        // Blockerat av webbläsaren: prova webbläsarens egen röst i stället
+        this.lastAudio = '';
+        this.play(text, undefined, onDone);
+      });
       return;
     }
     // Ingen ElevenLabs-röst: webbläsarens engelska röst
@@ -268,10 +295,58 @@ export class Jarvis {
     }
   }
 
+  /** Ett enda ljudelement, kopplat till analysatorn så att ljuskällan rör sig i takt med rösten. */
+  private player() {
+    if (!this.audio) {
+      const a = new Audio();
+      a.setAttribute('playsinline', '');
+      this.audio = a;
+      if (this.actx) {
+        try {
+          const src = this.actx.createMediaElementSource(a);
+          this.analyser = this.actx.createAnalyser();
+          this.analyser.fftSize = 256;
+          src.connect(this.analyser);
+          this.analyser.connect(this.actx.destination);
+        } catch {
+          this.analyser = null;
+        }
+      }
+    }
+    return this.audio;
+  }
+
+  /** Körs direkt när du trycker på ljuspunkten: låser upp ljud, röst och mikrofon (iPhone kräver ett tryck). */
+  private unlock() {
+    try {
+      this.actx ??= new AudioContext();
+      void this.actx.resume();
+    } catch {
+      /* inget WebAudio */
+    }
+    const a = this.player();
+    a.src = SILENT_WAV;
+    void a.play().then(() => a.pause()).catch(() => {});
+    if ('speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      speechSynthesis.speak(u);
+    }
+    // Fråga om mikrofonen redan nu, så att Jarvis sedan kan lyssna av sig själv
+    if (SpeechRec && !this.micOk && navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((stream) => {
+          stream.getTracks().forEach((t) => t.stop()); // stängs direkt – lyssnandet sköts av taligenkänningen
+          this.micOk = true;
+        })
+        .catch(() => {});
+    }
+  }
+
   private stopAudio() {
     this.audio?.pause();
-    this.analyser?.disconnect();
-    this.analyser = null;
+    this.speaking = false;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     this.speakingFake = false;
   }
@@ -296,7 +371,7 @@ export class Jarvis {
       if (!this.open) return;
       const t = now / 1000;
       let target = 0;
-      if (this.analyser) {
+      if (this.analyser && this.speaking) {
         this.analyser.getByteFrequencyData(data);
         target = data.reduce((s, v) => s + v, 0) / data.length / 140;
       } else if (this.speakingFake) target = 0.35 + Math.abs(Math.sin(t * 9)) * 0.4;
