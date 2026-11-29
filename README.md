@@ -20,6 +20,18 @@ Research ──► Script ──► Video ──► Quality Control ──► CE
 | CEO – du | Godkänner eller begär ändringar | Förhandsvisning med webbläsarens röst | Riktig video i spelaren |
 | Publisher | Publicerar efter godkännande | Skapar `youtube-metadata.json` (privat, Made for Kids för barn) | YouTube Data API-uppladdning |
 
+### Jarvis – AI-assistenten
+
+Utöver produktionsagenterna finns **Jarvis**, en rosa ljuspunkt på sidan (bara i Live-läget med åtkomstkod).
+Trycker man på den öppnas en större, levande ljuskälla som pratar engelska och ger en kort genomgång:
+
+- börjar med *"Good Morning Sunshine!"*
+- läser kanalens senaste statistik från YouTube: prenumeranter, totala visningar och visningar per klipp
+- räknar själv ut en uppskattad intäkt utifrån visningarna (`JARVIS_RPM_LOW` / `JARVIS_RPM_HIGH`)
+- berättar att det ännu inte finns statistik för Commercial Content Creator-teamet
+
+Sammanfattningen skrivs av Claude och läses upp med ElevenLabs (`JARVIS_VOICE_ID`, annars första engelska rösten).
+
 ## Kom igång
 
 ```bash
