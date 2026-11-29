@@ -62,9 +62,14 @@ async function briefingText(stats, est) {
         'Mention subscribers, total views, the latest clips and their views, and the revenue estimate as a range, making clear it is your own estimate' +
         ' (and, if the channel is not monetized yet, that it would apply once it is). Use only the numbers given. Max 110 words.',
       prompt: JSON.stringify(data),
-      maxTokens: 400,
+      maxTokens: 1000,
     });
     let clean = text.trim();
+    // Avbröts texten mitt i en mening? Klipp vid sista hela meningen.
+    if (!/[.!?]["')]?$/.test(clean)) {
+      const last = Math.max(clean.lastIndexOf('. '), clean.lastIndexOf('! '), clean.lastIndexOf('? '));
+      clean = last > 0 ? clean.slice(0, last + 1) : `${clean}.`;
+    }
     if (!clean.startsWith('Good Morning Sunshine!')) clean = `Good Morning Sunshine! ${clean}`;
     // Intäkten ska alltid sägas – lägg till den om Claude hoppade över den
     if (!/\$\s?\d|revenue|dollars?/i.test(clean)) {
