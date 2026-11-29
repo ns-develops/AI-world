@@ -186,3 +186,28 @@ details { margin-top: 12px; font-size: 13px; }
   .decision { bottom: -16px; }
   .toast { top: 64px; width: calc(100% - 32px); text-align: center; }
 }
+
+/* Jarvis – rosa ljuspunkt och stor ljuskälla */
+.jarvis-dot { position: fixed; right: 18px; top: 30%; width: 22px; height: 22px; border: 0; border-radius: 50%; padding: 0; cursor: pointer; z-index: 40;
+  background: radial-gradient(circle at 35% 35%, #fff 0, #ffd0e8 30%, #ff6fb5 70%); box-shadow: 0 0 12px 4px #ff6fb5aa, 0 0 30px 10px #ff6fb555; animation: jarvis-pulse 2.4s ease-in-out infinite; }
+.jarvis-dot:hover { transform: scale(1.2); }
+.jarvis-dot.active { opacity: 0; pointer-events: none; }
+@keyframes jarvis-pulse { 50% { box-shadow: 0 0 18px 7px #ff6fb5cc, 0 0 44px 16px #ff6fb566; } }
+.jarvis-overlay { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px;
+  background: radial-gradient(circle at 50% 40%, #2a1030ee, #0b0614f2); color: #fff; overflow-y: auto; animation: jarvis-in 0.35s ease-out; }
+.jarvis-overlay[hidden] { display: none; }
+@keyframes jarvis-in { from { opacity: 0; transform: scale(0.96); } }
+.jarvis-orb { width: min(340px, 70vw); height: auto; aspect-ratio: 1; }
+.jarvis-close { position: absolute; top: 16px; right: 16px; background: #ffffff1a; color: #fff; border: 0; border-radius: 50%; width: 36px; height: 36px; font-size: 16px; cursor: pointer; }
+.jarvis-status { margin: 0; color: #ffc2e0; font-size: 14px; min-height: 1.2em; }
+.jarvis-text { margin: 0; max-width: 560px; text-align: center; font-size: 17px; line-height: 1.5; }
+.jarvis-stats { width: min(560px, 100%); }
+.jarvis-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 8px; }
+.jarvis-tiles div { background: #ffffff12; border-radius: 12px; padding: 10px; text-align: center; }
+.jarvis-tiles b { display: block; font-size: 18px; color: #ffd0e8; }
+.jarvis-tiles span { font-size: 12px; color: #d9c3d6; }
+.jarvis-stats ul { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.jarvis-stats li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 2px; border-bottom: 1px solid #ffffff14; }
+.jarvis-stats li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jarvis-stats small { display: block; margin-top: 8px; color: #b9a6b6; font-size: 11px; text-align: center; }
+.jarvis-replay { margin-top: 8px; background: #ff6fb5; color: #fff; border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; font: inherit; }

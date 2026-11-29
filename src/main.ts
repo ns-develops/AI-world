@@ -1,12 +1,14 @@
 import './style.css';
 import { World } from './world';
 import { UI } from './ui';
+import { Jarvis } from './jarvis';
 import { api } from './api';
 import { AGENTS } from './agents';
 import type { AgentId } from './types';
 
 const world = new World(document.getElementById('world')!);
 const ui = new UI(document.getElementById('ui')!);
+const jarvis = new Jarvis(document.body);
 
 world.onSelect = (id: AgentId) => {
   ui.setFilter(id);
@@ -18,6 +20,7 @@ void api.connect(
     switch (e.type) {
       case 'hello':
         ui.setConnection(true, e.state);
+        jarvis.setEnabled(e.state.mode !== 'demo'); // bara i Live-läget (åtkomstkod)
         ui.setJobs(e.state.jobs);
         ui.setYoutube(e.state.youtube);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);

@@ -1,0 +1,218 @@
+// Jarvis: en liten rosa ljuspunkt på sidan. Tryck på den så öppnas en större, levande ljuskälla
+// som läser upp kanalens senaste YouTube-statistik på engelska. Bara i Live-läget (åtkomstkod).
+import { api, type JarvisBrief } from './api';
+
+export class Jarvis {
+  private dot: HTMLButtonElement;
+  private overlay: HTMLDivElement;
+  private canvas: HTMLCanvasElement;
+  private textEl: HTMLParagraphElement;
+  private statusEl: HTMLParagraphElement;
+  private statsEl: HTMLDivElement;
+  private audio: HTMLAudioElement | null = null;
+  private actx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private level = 0;
+  private speakingFake = false;
+  private raf = 0;
+  private open = false;
+
+  constructor(root: HTMLElement) {
+    this.dot = document.createElement('button');
+    this.dot.className = 'jarvis-dot';
+    this.dot.type = 'button';
+    this.dot.hidden = true;
+    this.dot.setAttribute('aria-label', 'Open Jarvis');
+    this.dot.title = 'Jarvis';
+    this.dot.addEventListener('click', () => this.show());
+
+    this.overlay = document.createElement('div');
+    this.overlay.className = 'jarvis-overlay';
+    this.overlay.hidden = true;
+    this.overlay.innerHTML = `
+      <button type="button" class="jarvis-close" aria-label="Close">✕</button>
+      <canvas class="jarvis-orb" width="520" height="520"></canvas>
+      <p class="jarvis-status"></p>
+      <p class="jarvis-text"></p>
+      <div class="jarvis-stats"></div>
+      <button type="button" class="jarvis-replay" hidden>↻ Play again</button>`;
+    this.canvas = this.overlay.querySelector('canvas')!;
+    this.textEl = this.overlay.querySelector('.jarvis-text')!;
+    this.statusEl = this.overlay.querySelector('.jarvis-status')!;
+    this.statsEl = this.overlay.querySelector('.jarvis-stats')!;
+    this.overlay.querySelector('.jarvis-close')!.addEventListener('click', () => this.hide());
+    this.overlay.querySelector('.jarvis-replay')!.addEventListener('click', () => this.play(this.lastText));
+    this.overlay.addEventListener('click', (e) => e.target === this.overlay && this.hide());
+    window.addEventListener('keydown', (e) => e.key === 'Escape' && this.open && this.hide());
+
+    root.append(this.dot, this.overlay);
+  }
+
+  /** Syns bara i Live-läget */
+  setEnabled(on: boolean) {
+    this.dot.hidden = !on;
+    if (!on && this.open) this.hide();
+  }
+
+  private lastText = '';
+
+  private async show() {
+    this.open = true;
+    this.overlay.hidden = false;
+    this.dot.classList.add('active');
+    this.textEl.textContent = 'Good Morning Sunshine!';
+    this.statusEl.textContent = 'Reading your latest YouTube statistics…';
+    this.statsEl.innerHTML = '';
+    (this.overlay.querySelector('.jarvis-replay') as HTMLElement).hidden = true;
+    this.loop();
+    // Ljudet måste skapas direkt efter klicket, annars blockerar webbläsaren uppspelningen
+    this.actx ??= new AudioContext();
+    void this.actx.resume();
+    try {
+      const brief = await api.jarvis();
+      if (!this.open) return;
+      this.lastText = brief.text;
+      this.textEl.textContent = brief.text;
+      this.statusEl.textContent = '';
+      this.renderStats(brief);
+      this.play(brief.text, brief.audio);
+    } catch (err) {
+      if (!this.open) return;
+      this.statusEl.textContent = `Sorry, I couldn't read your statistics: ${(err as Error).message}`;
+    }
+  }
+
+  private renderStats(b: JarvisBrief) {
+    if (!b.stats) return;
+    const f = (n: number) => n.toLocaleString('en-US');
+    const money = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`;
+    const tiles = [
+      ['Subscribers', b.stats.subscribers == null ? 'Hidden' : f(b.stats.subscribers)],
+      ['Total views', f(b.stats.totalViews)],
+      ['Est. revenue', b.estimate ? `${money(b.estimate.low)}–${money(b.estimate.high)}` : '–'],
+    ];
+    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    this.statsEl.innerHTML = `
+      <div class="jarvis-tiles">${tiles.map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+      ${b.stats.videos.length ? `<ul>${b.stats.videos
+        .slice(0, 5)
+        .map((v) => `<li><span>${esc(v.title)}</span><b>${f(v.views)} views</b></li>`)
+        .join('')}</ul>` : ''}
+      ${b.estimate ? `<small>Revenue is my own estimate: ${money(b.estimate.rpmLow)}–${money(b.estimate.rpmHigh)} per 1,000 views${b.estimate.monetizable ? '' : ', once the channel is monetized'}.</small>` : ''}`;
+  }
+
+  private play(text: string, audioB64?: string | null) {
+    this.stopAudio();
+    const replay = this.overlay.querySelector('.jarvis-replay') as HTMLElement;
+    if (audioB64 || this.audio?.src) {
+      const a = new Audio(audioB64 ? `data:audio/mpeg;base64,${audioB64}` : this.audio!.src);
+      this.audio = a;
+      if (this.actx) {
+        try {
+          const src = this.actx.createMediaElementSource(a);
+          this.analyser = this.actx.createAnalyser();
+          this.analyser.fftSize = 256;
+          src.connect(this.analyser);
+          this.analyser.connect(this.actx.destination);
+        } catch {
+          this.analyser = null;
+        }
+      }
+      a.onended = () => (replay.hidden = false);
+      void a.play().catch(() => (replay.hidden = false));
+      return;
+    }
+    // Ingen ElevenLabs-röst: webbläsarens engelska röst
+    if ('speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      u.rate = 1;
+      u.onstart = () => (this.speakingFake = true);
+      u.onend = () => {
+        this.speakingFake = false;
+        replay.hidden = false;
+      };
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    }
+  }
+
+  private stopAudio() {
+    this.audio?.pause();
+    this.analyser?.disconnect();
+    this.analyser = null;
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    this.speakingFake = false;
+  }
+
+  private hide() {
+    this.open = false;
+    this.overlay.hidden = true;
+    this.dot.classList.remove('active');
+    this.stopAudio();
+    cancelAnimationFrame(this.raf);
+  }
+
+  /** Den stora ljuskällan: rosa kärna, glöd och ringar som rör sig mer när Jarvis pratar. */
+  private loop() {
+    const c = this.canvas.getContext('2d')!;
+    const W = this.canvas.width;
+    const data = new Uint8Array(128);
+    const draw = (now: number) => {
+      if (!this.open) return;
+      const t = now / 1000;
+      let target = 0;
+      if (this.analyser) {
+        this.analyser.getByteFrequencyData(data);
+        target = data.reduce((s, v) => s + v, 0) / data.length / 140;
+      } else if (this.speakingFake) target = 0.35 + Math.abs(Math.sin(t * 9)) * 0.4;
+      this.level += (Math.min(1, target) - this.level) * 0.2;
+      const lv = this.level;
+
+      c.clearRect(0, 0, W, W);
+      const cx = W / 2;
+      const r = W * (0.16 + lv * 0.05 + Math.sin(t * 2) * 0.008);
+      // yttre glöd
+      const glow = c.createRadialGradient(cx, cx, r * 0.2, cx, cx, r * 3);
+      glow.addColorStop(0, `rgba(255,111,181,${0.55 + lv * 0.3})`);
+      glow.addColorStop(0.4, 'rgba(255,111,181,0.18)');
+      glow.addColorStop(1, 'rgba(255,111,181,0)');
+      c.fillStyle = glow;
+      c.fillRect(0, 0, W, W);
+      // roterande ringar
+      c.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const rr = r * (1.45 + i * 0.32) + lv * 18 * (i + 1);
+        c.strokeStyle = `rgba(255,${170 - i * 30},${215 - i * 15},${0.55 - i * 0.13})`;
+        c.lineWidth = 3 - i * 0.6;
+        const start = t * (0.6 + i * 0.35) * (i % 2 ? -1 : 1);
+        for (let k = 0; k < 3; k++) {
+          c.beginPath();
+          c.arc(cx, cx, rr, start + (k * Math.PI * 2) / 3, start + (k * Math.PI * 2) / 3 + 1.2 + lv * 0.8);
+          c.stroke();
+        }
+      }
+      // små gnistor som kretsar
+      for (let i = 0; i < 24; i++) {
+        const a = t * (0.4 + (i % 5) * 0.12) + i * 2.4;
+        const d = r * (1.3 + ((i * 37) % 10) / 10) + lv * 30;
+        c.fillStyle = `rgba(255,200,230,${0.4 + 0.5 * Math.abs(Math.sin(t * 2 + i))})`;
+        c.beginPath();
+        c.arc(cx + Math.cos(a) * d, cx + Math.sin(a) * d, 2 + (i % 3), 0, Math.PI * 2);
+        c.fill();
+      }
+      // kärnan
+      const core = c.createRadialGradient(cx - r * 0.3, cx - r * 0.3, r * 0.1, cx, cx, r);
+      core.addColorStop(0, '#ffffff');
+      core.addColorStop(0.35, '#ffd0e8');
+      core.addColorStop(1, '#ff6fb5');
+      c.fillStyle = core;
+      c.beginPath();
+      c.arc(cx, cx, r, 0, Math.PI * 2);
+      c.fill();
+      this.raf = requestAnimationFrame(draw);
+    };
+    cancelAnimationFrame(this.raf);
+    this.raf = requestAnimationFrame(draw);
+  }
+}

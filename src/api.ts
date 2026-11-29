@@ -104,7 +104,21 @@ async function tokenValid() {
   }
 }
 
+export interface JarvisBrief {
+  text: string;
+  audio: string | null;
+  stats: {
+    channelTitle: string | null;
+    subscribers: number | null;
+    totalViews: number;
+    videoCount: number;
+    videos: { id: string; title: string; publishedAt: string | null; privacy: string; views: number; likes: number; comments: number }[];
+  } | null;
+  estimate: { views: number; rpmLow: number; rpmHigh: number; low: number; high: number; monetizable: boolean } | null;
+}
+
 export const api = {
+  jarvis: () => request<JarvisBrief>('/api/jarvis', { method: 'POST' }, 90000),
   createJob: (input: JobInput) => (demo ? runDemo((d) => d.createJob(input)) : post<Job>('/api/jobs', input)),
   approve: (id: string) => (demo ? runDemo((d) => d.approve(id)) : post<Job>(`/api/jobs/${id}/approve`, {})),
   requestChanges: (id: string, feedback: string) =>

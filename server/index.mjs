@@ -10,6 +10,7 @@ import { config } from './config.mjs';
 import { approve, createJob, deleteJob, getJob, getState, loadJobs, requestChanges, retryUpload, saveVideo } from './orchestrator.mjs';
 import * as youtube from './youtube.mjs';
 import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
+import * as jarvis from './jarvis.mjs';
 
 // Bara dessa webbadresser (t.ex. din Vercel-sida) får prata med servern från en webbläsare
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
@@ -144,6 +145,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { location: youtube.authUrl() });
       return res.end();
     }
+    if (req.method === 'POST' && p === '/api/jarvis') return json(res, 200, await jarvis.briefing());
     if (req.method === 'POST' && p === '/api/youtube/disconnect') return json(res, 200, await youtube.disconnect());
 
     let m = p.match(/^\/api\/jobs\/([\w-]+)\/video$/);

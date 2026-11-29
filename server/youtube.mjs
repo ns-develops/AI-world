@@ -174,3 +174,43 @@ export function videoFileFor(job) {
   }
   return null;
 }
+
+/** Kanalens statistik: prenumeranter, totala visningar och de senaste videorna (max 50). Kräver youtube.readonly. */
+export async function channelStats() {
+  const token = await accessToken();
+  const get = async (pathAndQuery) => {
+    const res = await fetch(`https://www.googleapis.com/youtube/v3/${pathAndQuery}`, { headers: { authorization: `Bearer ${token}` } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`YouTube ${res.status}: ${data.error?.message || 'kunde inte hämta statistik'}`);
+    return data;
+  };
+  const ch = (await get('channels?part=snippet,statistics,contentDetails&mine=true')).items?.[0];
+  if (!ch) throw new Error('Hittade ingen YouTube-kanal på kontot');
+  const uploads = ch.contentDetails?.relatedPlaylists?.uploads;
+  let videos = [];
+  if (uploads) {
+    const items = (await get(`playlistItems?part=contentDetails&maxResults=50&playlistId=${encodeURIComponent(uploads)}`)).items || [];
+    const ids = items.map((i) => i.contentDetails?.videoId).filter(Boolean);
+    if (ids.length) {
+      const vs = (await get(`videos?part=snippet,statistics,status&id=${ids.join(',')}`)).items || [];
+      videos = vs
+        .map((v) => ({
+          id: v.id,
+          title: v.snippet?.title || '',
+          publishedAt: v.snippet?.publishedAt || null,
+          privacy: v.status?.privacyStatus || 'unknown',
+          views: Number(v.statistics?.viewCount || 0),
+          likes: Number(v.statistics?.likeCount || 0),
+          comments: Number(v.statistics?.commentCount || 0),
+        }))
+        .sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt)));
+    }
+  }
+  return {
+    channelTitle: ch.snippet?.title || null,
+    subscribers: ch.statistics?.hiddenSubscriberCount ? null : Number(ch.statistics?.subscriberCount || 0),
+    totalViews: Number(ch.statistics?.viewCount || 0),
+    videoCount: Number(ch.statistics?.videoCount || 0),
+    videos,
+  };
+}
