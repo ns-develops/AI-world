@@ -2,6 +2,23 @@
 // som läser upp kanalens senaste YouTube-statistik på engelska. Bara i Live-läget (åtkomstkod).
 import { api, type JarvisBrief } from './api';
 
+// Webbläsarens taligenkänning (Chrome, Edge, Safari). Typerna finns inte i TypeScripts standardbibliotek.
+interface Recognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+type RecognitionCtor = new () => Recognition;
+const SpeechRec: RecognitionCtor | undefined =
+  (window as unknown as { SpeechRecognition?: RecognitionCtor }).SpeechRecognition ||
+  (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition;
+
 export class Jarvis {
   private dot: HTMLButtonElement;
   private overlay: HTMLDivElement;
@@ -16,6 +33,13 @@ export class Jarvis {
   private speakingFake = false;
   private raf = 0;
   private open = false;
+  private youEl!: HTMLParagraphElement;
+  private rec: Recognition | null = null;
+  private listening = false;
+  private thinking = false;
+  private silentRounds = 0;
+  private history: { role: 'user' | 'jarvis'; text: string }[] = [];
+  private closeTimer = 0;
 
   constructor(root: HTMLElement) {
     this.dot = document.createElement('button');
@@ -33,6 +57,7 @@ export class Jarvis {
       <button type="button" class="jarvis-close" aria-label="Close">✕</button>
       <canvas class="jarvis-orb" width="520" height="520"></canvas>
       <p class="jarvis-status"></p>
+      <p class="jarvis-you"></p>
       <p class="jarvis-text"></p>
       <div class="jarvis-stats"></div>
       <button type="button" class="jarvis-replay" hidden>↻ Play again</button>`;
@@ -40,10 +65,24 @@ export class Jarvis {
     this.textEl = this.overlay.querySelector('.jarvis-text')!;
     this.statusEl = this.overlay.querySelector('.jarvis-status')!;
     this.statsEl = this.overlay.querySelector('.jarvis-stats')!;
+    this.youEl = this.overlay.querySelector('.jarvis-you')!;
+    // Tryck på ljuskällan för att prata igen (t.ex. om den slutat lyssna eller webbläsaren kräver ett klick)
+    this.canvas.addEventListener('click', () => {
+      if (this.listening) return;
+      this.stopAudio();
+      this.silentRounds = 0;
+      this.listen();
+    });
     this.overlay.querySelector('.jarvis-close')!.addEventListener('click', () => this.hide());
-    this.overlay.querySelector('.jarvis-replay')!.addEventListener('click', () => this.play(this.lastText));
+    this.overlay.querySelector('.jarvis-replay')!.addEventListener('click', () => {
+      this.stopListening();
+      this.play(this.lastText, undefined, () => this.listen());
+    });
     this.overlay.addEventListener('click', (e) => e.target === this.overlay && this.hide());
     window.addEventListener('keydown', (e) => e.key === 'Escape' && this.open && this.hide());
+    // Stängs skärmen, fliken eller appen slutar Jarvis lyssna och prata direkt
+    document.addEventListener('visibilitychange', () => document.hidden && this.open && this.hide());
+    window.addEventListener('pagehide', () => this.open && this.hide());
 
     root.append(this.dot, this.overlay);
   }
@@ -61,6 +100,10 @@ export class Jarvis {
     this.overlay.hidden = false;
     this.dot.classList.add('active');
     this.textEl.textContent = 'Good Morning Sunshine!';
+    this.youEl.textContent = '';
+    this.history = [];
+    this.silentRounds = 0;
+    clearTimeout(this.closeTimer);
     this.statusEl.textContent = 'Reading your latest statistics…';
     this.statsEl.innerHTML = '';
     (this.overlay.querySelector('.jarvis-replay') as HTMLElement).hidden = true;
@@ -75,7 +118,8 @@ export class Jarvis {
       this.textEl.textContent = brief.text;
       this.statusEl.textContent = '';
       this.renderStats(brief);
-      this.play(brief.text, brief.audio);
+      this.history.push({ role: 'jarvis', text: brief.text });
+      this.play(brief.text, brief.audio, () => this.listen());
     } catch (err) {
       if (!this.open) return;
       this.statusEl.textContent = `Sorry, I couldn't read your statistics: ${(err as Error).message}`;
@@ -101,8 +145,12 @@ export class Jarvis {
       ${b.estimate ? `<small>Revenue is my own estimate: ${money(b.estimate.rpmLow)}–${money(b.estimate.rpmHigh)} per 1,000 views${b.estimate.monetizable ? '' : ', once the channel is monetized'}.</small>` : ''}`;
   }
 
-  private play(text: string, audioB64?: string | null) {
+  private play(text: string, audioB64?: string | null, onDone?: () => void) {
     this.stopAudio();
+    const done = () => {
+      replay.hidden = false;
+      if (this.open) onDone?.();
+    };
     const replay = this.overlay.querySelector('.jarvis-replay') as HTMLElement;
     if (audioB64 || this.audio?.src) {
       const a = new Audio(audioB64 ? `data:audio/mpeg;base64,${audioB64}` : this.audio!.src);
@@ -118,8 +166,9 @@ export class Jarvis {
           this.analyser = null;
         }
       }
-      a.onended = () => (replay.hidden = false);
-      void a.play().catch(() => (replay.hidden = false));
+      replay.hidden = true;
+      a.onended = done;
+      void a.play().catch(done);
       return;
     }
     // Ingen ElevenLabs-röst: webbläsarens engelska röst
@@ -130,10 +179,92 @@ export class Jarvis {
       u.onstart = () => (this.speakingFake = true);
       u.onend = () => {
         this.speakingFake = false;
-        replay.hidden = false;
+        done();
       };
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
+    } else done();
+  }
+
+  // ---------- Lyssna: du pratar, Jarvis svarar ----------
+  private listen() {
+    if (!this.open || this.listening || this.thinking) return;
+    if (!SpeechRec) {
+      this.statusEl.textContent = "Voice input isn't supported in this browser – try Chrome, Edge or Safari.";
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalText = '';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = 0; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) finalText += res[0].transcript;
+        else interim += res[0].transcript;
+      }
+      this.youEl.textContent = `You: ${(finalText || interim).trim()}`;
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        this.statusEl.textContent = 'Allow the microphone, then tap the light to talk.';
+        this.silentRounds = 99;
+      }
+    };
+    rec.onend = () => {
+      this.listening = false;
+      this.rec = null;
+      if (!this.open) return;
+      const q = finalText.trim();
+      if (q) {
+        this.silentRounds = 0;
+        void this.answer(q);
+      } else if (++this.silentRounds < 3) {
+        this.listen(); // tyst – lyssna en stund till
+      } else if (this.silentRounds < 99) {
+        this.statusEl.textContent = 'Tap the light whenever you want to talk.';
+      }
+    };
+    try {
+      rec.start();
+      this.rec = rec;
+      this.listening = true;
+      this.statusEl.textContent = 'Listening…';
+    } catch {
+      this.statusEl.textContent = 'Tap the light to talk.';
+    }
+  }
+
+  private stopListening() {
+    this.rec?.abort();
+    this.rec = null;
+    this.listening = false;
+  }
+
+  private async answer(question: string) {
+    this.thinking = true;
+    this.statusEl.textContent = 'Thinking…';
+    this.youEl.textContent = `You: ${question}`;
+    try {
+      const res = await api.jarvisAsk(question, this.history);
+      if (!this.open) return;
+      this.history.push({ role: 'user', text: question }, { role: 'jarvis', text: res.text });
+      this.lastText = res.text;
+      this.textEl.textContent = res.text;
+      this.statusEl.textContent = '';
+      this.thinking = false;
+      this.play(res.text, res.audio, () => {
+        if (res.end) {
+          this.statusEl.textContent = 'Tap the light whenever you want to talk.';
+          this.closeTimer = window.setTimeout(() => this.open && !this.listening && this.hide(), 2500);
+        } else this.listen();
+      });
+    } catch (err) {
+      this.thinking = false;
+      if (!this.open) return;
+      this.statusEl.textContent = `Sorry, something went wrong: ${(err as Error).message}`;
     }
   }
 
@@ -149,6 +280,9 @@ export class Jarvis {
     this.open = false;
     this.overlay.hidden = true;
     this.dot.classList.remove('active');
+    clearTimeout(this.closeTimer);
+    this.stopListening();
+    this.thinking = false;
     this.stopAudio();
     cancelAnimationFrame(this.raf);
   }
@@ -166,6 +300,8 @@ export class Jarvis {
         this.analyser.getByteFrequencyData(data);
         target = data.reduce((s, v) => s + v, 0) / data.length / 140;
       } else if (this.speakingFake) target = 0.35 + Math.abs(Math.sin(t * 9)) * 0.4;
+      if (this.listening && !target) target = 0.12 + Math.abs(Math.sin(t * 2.2)) * 0.12; // lugn puls när Jarvis lyssnar
+      if (this.thinking) target = 0.1 + Math.abs(Math.sin(t * 6)) * 0.08;
       this.level += (Math.min(1, target) - this.level) * 0.2;
       const lv = this.level;
 
@@ -183,7 +319,10 @@ export class Jarvis {
       c.lineCap = 'round';
       for (let i = 0; i < 3; i++) {
         const rr = r * (1.45 + i * 0.32) + lv * 18 * (i + 1);
-        c.strokeStyle = `rgba(255,${170 - i * 30},${215 - i * 15},${0.55 - i * 0.13})`;
+        // lila ton när Jarvis lyssnar, rosa annars
+        c.strokeStyle = this.listening
+          ? `rgba(${200 - i * 20},${150 - i * 20},255,${0.6 - i * 0.13})`
+          : `rgba(255,${170 - i * 30},${215 - i * 15},${0.55 - i * 0.13})`;
         c.lineWidth = 3 - i * 0.6;
         const start = t * (0.6 + i * 0.35) * (i % 2 ? -1 : 1);
         for (let k = 0; k < 3; k++) {

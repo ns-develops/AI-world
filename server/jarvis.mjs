@@ -11,6 +11,9 @@ const rpm = () => ({ low: Number(process.env.JARVIS_RPM_LOW || 0.02), high: Numb
 // Den andra ön har inga agenter än – Jarvis säger det tills det finns statistik därifrån
 const CCC_LINE = 'I have no statistics for the Commercial Content Creator team yet.';
 const withCcc = (text) => (/Commercial Content Creator/i.test(text) ? text : `${text} ${CCC_LINE}`);
+// Sista meningen i varje genomgång
+const CLOSING = 'Anything else you want me to check or follow up on?';
+const withClosing = (text) => (text.trim().endsWith(CLOSING) ? text.trim() : `${text.trim()} ${CLOSING}`);
 
 const fmt = (n) => Number(n).toLocaleString('en-US');
 const usd = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`;
@@ -46,7 +49,7 @@ function templateBriefing(stats, est) {
     `By my own estimate, at ${usd(est.rpmLow)} to ${usd(est.rpmHigh)} per thousand views, that could be around ${usd(est.low)} to ${usd(est.high)} in revenue${est.monetizable ? '' : ' once the channel is monetized'}.`,
   );
   parts.push(CCC_LINE);
-  parts.push('Have a wonderful day!');
+  parts.push(CLOSING);
   return parts.join(' ');
 }
 
@@ -66,7 +69,7 @@ async function briefingText(stats, est) {
         'Always start with exactly "Good Morning Sunshine!". Speak in English, in plain sentences suited for text-to-speech (no lists, no emojis, no markdown). ' +
         'Mention subscribers, total views, the latest clips and their views, and the revenue estimate as a range, making clear it is your own estimate' +
         ' (and, if the channel is not monetized yet, that it would apply once it is). ' +
-        `Before saying goodbye, say exactly: "${CCC_LINE}" Use only the numbers given. Max 120 words.`,
+        `Then say exactly: "${CCC_LINE}" End with exactly: "${CLOSING}" Use only the numbers given. Max 120 words.`,
       prompt: JSON.stringify(data),
       maxTokens: 1000,
     });
@@ -81,7 +84,9 @@ async function briefingText(stats, est) {
     if (!/\$\s?\d|revenue|dollars?/i.test(clean)) {
       clean += ` By my own estimate, that could be around ${usd(est.low)} to ${usd(est.high)} in revenue${est.monetizable ? '' : ' once the channel is monetized'}.`;
     }
-    return withCcc(clean);
+    // Ta bort avslutningsfrågan om den redan finns, lägg till CCC-raden vid behov och avsluta alltid med frågan
+    const body = clean.replace(CLOSING, '').trim();
+    return withClosing(withCcc(body));
   } catch {
     return templateBriefing(stats, est);
   }
@@ -127,11 +132,85 @@ export async function briefing() {
 async function freshBriefing() {
   const yt = await youtube.status();
   if (!yt.connected) {
-    const text = `Good Morning Sunshine! Connect your YouTube channel at the top right, and I will read your latest view statistics for you. ${CCC_LINE}`;
+    const text = `Good Morning Sunshine! Connect your YouTube channel at the top right, and I will read your latest view statistics for you. ${CCC_LINE} ${CLOSING}`;
     return { text, audio: await speak(text), stats: null, estimate: null };
   }
   const stats = await youtube.channelStats();
   const est = estimate(stats);
   const text = await briefingText(stats, est);
   return { text, audio: await speak(text), stats, estimate: est };
+}
+
+// ---------- Samtal: du pratar, Jarvis svarar ----------
+let statsCache = null;
+async function currentStats() {
+  if (cache?.data?.stats && Date.now() - cache.at < 5 * 60 * 1000) return { stats: cache.data.stats, estimate: cache.data.estimate };
+  if (statsCache && Date.now() - statsCache.at < 5 * 60 * 1000) return statsCache.data;
+  const yt = await youtube.status();
+  if (!yt.connected) return { stats: null, estimate: null };
+  const stats = await youtube.channelStats();
+  const data = { stats, estimate: estimate(stats) };
+  statsCache = { at: Date.now(), data };
+  return data;
+}
+
+// Skydd mot att någon pratar sönder API-kostnaderna: max 120 frågor per timme
+const asked = [];
+function takeAsk() {
+  const now = Date.now();
+  while (asked.length && now - asked[0] > 60 * 60 * 1000) asked.shift();
+  if (asked.length >= 120) throw new Error('Jarvis needs a short break – too many questions this hour.');
+  asked.push(now);
+}
+
+const GOODBYE = /^(no|nope|nah|nothing|no thanks?|no,? thank you|that'?s (all|it)|i'?m good|all good|bye|goodbye|see you|thanks?,? that'?s (all|it))\b/i;
+
+/** Svarar på en fråga du har sagt. history = de senaste replikerna [{role:'user'|'jarvis', text}] */
+export async function ask(question, history = []) {
+  const q = String(question || '').trim().slice(0, 500);
+  if (!q) throw new Error('No question');
+  if (GOODBYE.test(q)) {
+    const text = 'Alright, have a wonderful day!';
+    return { text, audio: await speak(text), end: true };
+  }
+  takeAsk();
+  const { stats, estimate: est } = await currentStats();
+  let text;
+  if (!config.useClaude) {
+    text = stats
+      ? `You have ${stats.subscribers ?? 'a hidden number of'} subscribers and ${fmt(stats.totalViews)} views in total. I need the Claude API to answer more detailed questions.`
+      : 'Connect your YouTube channel first, and I can tell you about your statistics.';
+  } else {
+    const data = stats
+      ? {
+          channel: stats.channelTitle,
+          subscribers: stats.subscribers,
+          totalViews: stats.totalViews,
+          videoCount: stats.videoCount,
+          videos: stats.videos.slice(0, 50).map(({ title, views, likes, comments, privacy, publishedAt }) => ({ title, views, likes, comments, privacy, publishedAt })),
+          revenueEstimateUsd: { low: Number(est.low.toFixed(2)), high: Number(est.high.toFixed(2)), rpmLow: est.rpmLow, rpmHigh: est.rpmHigh, channelMonetized: est.monetizable },
+          commercialContentCreatorTeam: 'no statistics yet',
+        }
+      : { youtube: 'not connected – ask the user to connect YouTube at the top right' };
+    const convo = history
+      .slice(-8)
+      .map((h) => `${h.role === 'user' ? 'User' : 'Jarvis'}: ${String(h.text || '').slice(0, 600)}`)
+      .join('\n');
+    const reply = await askClaude({
+      system:
+        'You are Jarvis, a warm, upbeat AI assistant inside the AI-World app, talking out loud with the owner of a kids YouTube channel. ' +
+        'Answer in English, briefly (max 60 words), in plain spoken sentences suitable for text-to-speech: no lists, no emojis, no markdown. ' +
+        'Base answers about the channel only on the data provided; if something is not in the data, say you cannot see it yet. ' +
+        'Revenue figures are your own estimates – say so. You cannot upload, delete or change anything; you can only read statistics and give advice. ' +
+        'End with a short question only when it is natural to continue the conversation.',
+      prompt: `Channel data (JSON): ${JSON.stringify(data)}\n\n${convo ? `Conversation so far:\n${convo}\n\n` : ''}User: ${q}`,
+      maxTokens: 600,
+    });
+    text = reply.trim();
+    if (!/[.!?]["')]?$/.test(text)) {
+      const last = Math.max(text.lastIndexOf('. '), text.lastIndexOf('! '), text.lastIndexOf('? '));
+      text = last > 0 ? text.slice(0, last + 1) : `${text}.`;
+    }
+  }
+  return { text, audio: await speak(text), end: false };
 }

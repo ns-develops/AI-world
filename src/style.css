@@ -46,9 +46,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 label[hidden] { display: none; }
 .pill.offline { color: #c0392b; }
 .nav-hint { color: var(--muted); }
-.legal { margin: 6px 0 0; font-size: 10px; text-align: center; opacity: 0.55; }
-.legal a { color: var(--muted); text-decoration: none; }
-.legal a:hover { text-decoration: underline; }
 .nav-hint .mob { display: none; }
 .approve-pill { background: var(--gold); font-weight: 600; cursor: pointer; animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { transform: scale(1.05); } }
@@ -197,9 +194,10 @@ details { margin-top: 12px; font-size: 13px; }
   background: radial-gradient(circle at 50% 40%, #2a1030ee, #0b0614f2); color: #fff; overflow-y: auto; animation: jarvis-in 0.35s ease-out; }
 .jarvis-overlay[hidden] { display: none; }
 @keyframes jarvis-in { from { opacity: 0; transform: scale(0.96); } }
-.jarvis-orb { width: min(340px, 70vw); height: auto; aspect-ratio: 1; }
+.jarvis-orb { width: min(340px, 70vw); height: auto; aspect-ratio: 1; cursor: pointer; }
 .jarvis-close { position: absolute; top: 16px; right: 16px; background: #ffffff1a; color: #fff; border: 0; border-radius: 50%; width: 36px; height: 36px; font-size: 16px; cursor: pointer; }
 .jarvis-status { margin: 0; color: #ffc2e0; font-size: 14px; min-height: 1.2em; }
+.jarvis-you { margin: 0; max-width: 560px; text-align: center; font-size: 14px; color: #d8c4ff; min-height: 1.2em; font-style: italic; }
 .jarvis-text { margin: 0; max-width: 560px; text-align: center; font-size: 17px; line-height: 1.5; }
 .jarvis-stats { width: min(560px, 100%); }
 .jarvis-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 8px; }

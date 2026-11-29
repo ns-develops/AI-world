@@ -146,6 +146,10 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === 'POST' && p === '/api/jarvis') return json(res, 200, await jarvis.briefing());
+    if (req.method === 'POST' && p === '/api/jarvis/ask') {
+      const body = await readBody(req);
+      return json(res, 200, await jarvis.ask(body.question, Array.isArray(body.history) ? body.history : []));
+    }
     if (req.method === 'POST' && p === '/api/youtube/disconnect') return json(res, 200, await youtube.disconnect());
 
     let m = p.match(/^\/api\/jobs\/([\w-]+)\/video$/);

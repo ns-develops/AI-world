@@ -119,6 +119,12 @@ export interface JarvisBrief {
 
 export const api = {
   jarvis: () => request<JarvisBrief>('/api/jarvis', { method: 'POST' }, 90000),
+  jarvisAsk: (question: string, history: { role: 'user' | 'jarvis'; text: string }[]) =>
+    request<{ text: string; audio: string | null; end: boolean }>(
+      '/api/jarvis/ask',
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question, history }) },
+      90000,
+    ),
   createJob: (input: JobInput) => (demo ? runDemo((d) => d.createJob(input)) : post<Job>('/api/jobs', input)),
   approve: (id: string, privacy: 'private' | 'public' = 'private') =>
     demo ? runDemo((d) => d.approve(id)) : post<Job>(`/api/jobs/${id}/approve`, { privacy }),
