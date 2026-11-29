@@ -61,7 +61,7 @@ export class Jarvis {
     this.overlay.hidden = false;
     this.dot.classList.add('active');
     this.textEl.textContent = 'Good Morning Sunshine!';
-    this.statusEl.textContent = 'Reading your latest YouTube statistics…';
+    this.statusEl.textContent = 'Reading your latest statistics…';
     this.statsEl.innerHTML = '';
     (this.overlay.querySelector('.jarvis-replay') as HTMLElement).hidden = true;
     this.loop();
