@@ -208,4 +208,6 @@ details { margin-top: 12px; font-size: 13px; }
 .jarvis-stats li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 2px; border-bottom: 1px solid #ffffff14; }
 .jarvis-stats li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jarvis-stats small { display: block; margin-top: 8px; color: #b9a6b6; font-size: 11px; text-align: center; }
+.jarvis-talk { margin-top: 10px; background: linear-gradient(135deg, #ff6fb5, #b07cff); color: #fff; border: 0; border-radius: 999px; padding: 12px 26px; font: inherit; font-weight: 600; font-size: 16px; cursor: pointer; box-shadow: 0 0 18px #ff6fb588; }
+.jarvis-talk[hidden] { display: none; }
 .jarvis-replay { margin-top: 8px; background: #ff6fb5; color: #fff; border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; font: inherit; }

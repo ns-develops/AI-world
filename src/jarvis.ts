@@ -66,6 +66,8 @@ export class Jarvis {
   private lastAudio = '';
   private speaking = false;
   private micOk = false;
+  private talkBtn!: HTMLButtonElement;
+  private watchdog = 0;
 
   constructor(root: HTMLElement) {
     this.dot = document.createElement('button');
@@ -85,6 +87,7 @@ export class Jarvis {
       <p class="jarvis-status"></p>
       <p class="jarvis-you"></p>
       <p class="jarvis-text"></p>
+      <button type="button" class="jarvis-talk" hidden>Tap to talk</button>
       <div class="jarvis-stats"></div>
       <button type="button" class="jarvis-replay" hidden>↻ Play again</button>`;
     this.canvas = this.overlay.querySelector('canvas')!;
@@ -93,12 +96,9 @@ export class Jarvis {
     this.statsEl = this.overlay.querySelector('.jarvis-stats')!;
     this.youEl = this.overlay.querySelector('.jarvis-you')!;
     // Tryck på ljuskällan för att prata igen (t.ex. om den slutat lyssna eller webbläsaren kräver ett klick)
-    this.canvas.addEventListener('click', () => {
-      if (this.listening) return;
-      this.stopAudio();
-      this.silentRounds = 0;
-      this.listen();
-    });
+    this.talkBtn = this.overlay.querySelector('.jarvis-talk')!;
+    this.canvas.addEventListener('click', () => this.talkNow());
+    this.talkBtn.addEventListener('click', () => this.talkNow());
     this.overlay.querySelector('.jarvis-close')!.addEventListener('click', () => this.hide());
     this.overlay.querySelector('.jarvis-replay')!.addEventListener('click', () => {
       this.stopListening();
@@ -128,6 +128,7 @@ export class Jarvis {
     this.dot.classList.add('active');
     this.textEl.textContent = 'Good Morning Sunshine!';
     this.youEl.textContent = '';
+    this.talkBtn.hidden = true;
     this.history = [];
     this.silentRounds = 0;
     clearTimeout(this.closeTimer);
@@ -214,10 +215,26 @@ export class Jarvis {
   }
 
   // ---------- Lyssna: du pratar, Jarvis svarar ----------
+  /** Tryck på knappen eller ljuskällan: avbryt det som pågår och börja lyssna direkt (räknas som tillåtelse på iPhone). */
+  private talkNow() {
+    if (this.thinking) return;
+    this.stopAudio();
+    this.stopListening();
+    this.silentRounds = 0;
+    this.listen();
+  }
+
+  /** Visar knappen "Tap to talk" när Jarvis inte lyssnar av sig själv. */
+  private showTalk(msg: string) {
+    this.statusEl.textContent = msg;
+    this.talkBtn.hidden = false;
+  }
+
   private listen() {
     if (!this.open || this.listening || this.thinking) return;
     if (!SpeechRec) {
       this.statusEl.textContent = "Voice input isn't supported in this browser – try Chrome, Edge or Safari.";
+      this.talkBtn.hidden = true;
       return;
     }
     const rec = new SpeechRec();
@@ -225,8 +242,13 @@ export class Jarvis {
     rec.interimResults = true;
     rec.continuous = false;
     let finalText = '';
+    let interim = '';
     rec.onresult = (e) => {
-      let interim = '';
+      interim = '';
+      finalText = ''; // resultatlistan innehåller allt som sagts hittills – räkna om varje gång
+      // Avsluta 2,5 s efter senaste ordet – iPhone avslutar inte alltid själv
+      clearTimeout(this.watchdog);
+      this.watchdog = window.setTimeout(() => rec.stop(), 2500);
       for (let i = 0; i < e.results.length; i++) {
         const res = e.results[i];
         if (res.isFinal) finalText += res[0].transcript;
@@ -236,35 +258,41 @@ export class Jarvis {
     };
     rec.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        this.statusEl.textContent = 'Allow the microphone, then tap the light to talk.';
+        this.showTalk('Allow the microphone in your browser settings, then tap the button.');
         this.silentRounds = 99;
       }
     };
     rec.onend = () => {
+      clearTimeout(this.watchdog);
       this.listening = false;
       this.rec = null;
       if (!this.open) return;
-      const q = finalText.trim();
+      const q = (finalText || interim).trim();
       if (q) {
         this.silentRounds = 0;
         void this.answer(q);
       } else if (++this.silentRounds < 3) {
         this.listen(); // tyst – lyssna en stund till
       } else if (this.silentRounds < 99) {
-        this.statusEl.textContent = 'Tap the light whenever you want to talk.';
+        this.showTalk('Tap the button whenever you want to talk.');
       }
     };
     try {
       rec.start();
       this.rec = rec;
       this.listening = true;
+      this.talkBtn.hidden = true;
       this.statusEl.textContent = 'Listening…';
+      // Hörs inget alls på 10 s: avsluta och visa knappen
+      clearTimeout(this.watchdog);
+      this.watchdog = window.setTimeout(() => rec.stop(), 10000);
     } catch {
-      this.statusEl.textContent = 'Tap the light to talk.';
+      this.showTalk('Tap the button to talk.');
     }
   }
 
   private stopListening() {
+    clearTimeout(this.watchdog);
     this.rec?.abort();
     this.rec = null;
     this.listening = false;
@@ -272,6 +300,7 @@ export class Jarvis {
 
   private async answer(question: string) {
     this.thinking = true;
+    this.talkBtn.hidden = true;
     this.statusEl.textContent = 'Thinking…';
     this.youEl.textContent = `You: ${question}`;
     try {
@@ -284,7 +313,7 @@ export class Jarvis {
       this.thinking = false;
       this.play(res.text, res.audio, () => {
         if (res.end) {
-          this.statusEl.textContent = 'Tap the light whenever you want to talk.';
+          this.showTalk('Tap the button whenever you want to talk.');
           this.closeTimer = window.setTimeout(() => this.open && !this.listening && this.hide(), 2500);
         } else this.listen();
       });
