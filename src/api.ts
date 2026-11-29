@@ -119,6 +119,17 @@ export interface JarvisBrief {
 
 export const api = {
   jarvis: () => request<JarvisBrief>('/api/jarvis', { method: 'POST' }, 90000),
+  async jarvisVoice(audio: Blob, history: { role: 'user' | 'jarvis'; text: string }[]) {
+    const h = encodeURIComponent(JSON.stringify(history.slice(-8)).slice(0, 6000));
+    const res = await fetch(`${BASE}/api/jarvis/voice?history=${h}`, {
+      method: 'POST',
+      headers: { 'content-type': audio.type || 'audio/webm', ...authHeaders() },
+      body: audio,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Jarvis could not answer');
+    return data as { question: string; text: string; audio: string | null; end: boolean };
+  },
   jarvisAsk: (question: string, history: { role: 'user' | 'jarvis'; text: string }[]) =>
     request<{ text: string; audio: string | null; end: boolean }>(
       '/api/jarvis/ask',

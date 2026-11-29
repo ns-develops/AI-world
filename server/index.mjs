@@ -146,6 +146,24 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === 'POST' && p === '/api/jarvis') return json(res, 200, await jarvis.briefing());
+    if (req.method === 'POST' && p === '/api/jarvis/voice') {
+      // Inspelat tal från Jarvis (max 5 MB)
+      const chunks = [];
+      let size = 0;
+      for await (const c of req) {
+        size += c.length;
+        if (size > 5 * 1024 * 1024) return json(res, 413, { error: 'Recording too long' });
+        chunks.push(c);
+      }
+      let history = [];
+      try {
+        history = JSON.parse(url.searchParams.get('history') || '[]');
+      } catch {
+        history = [];
+      }
+      const type = String(req.headers['content-type'] || 'audio/webm').split(';')[0];
+      return json(res, 200, await jarvis.voice(Buffer.concat(chunks), type, Array.isArray(history) ? history : []));
+    }
     if (req.method === 'POST' && p === '/api/jarvis/ask') {
       const body = await readBody(req);
       return json(res, 200, await jarvis.ask(body.question, Array.isArray(body.history) ? body.history : []));

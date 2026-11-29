@@ -214,3 +214,31 @@ export async function ask(question, history = []) {
   }
   return { text, audio: await speak(text), end: false };
 }
+
+// ---------- Tal till text (ElevenLabs Scribe) ----------
+export async function transcribe(buffer, type = 'audio/webm') {
+  const key = process.env.ELEVENLABS_API_KEY;
+  if (!key) throw new Error('ElevenLabs is not set up on the server (ELEVENLABS_API_KEY).');
+  const ext = type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : type.includes('wav') ? 'wav' : 'webm';
+  const form = new FormData();
+  form.append('model_id', process.env.ELEVENLABS_STT_MODEL || 'scribe_v2');
+  form.append('language_code', 'en');
+  form.append('tag_audio_events', 'false');
+  form.append('file', new Blob([buffer], { type }), `speech.${ext}`);
+  const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': key }, body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = JSON.stringify(data.detail || data).slice(0, 200);
+    if (res.status === 401 || res.status === 403)
+      throw new Error(`ElevenLabs speech-to-text isn't allowed for this API key – turn on "Speech to Text" in the key's permissions. (${msg})`);
+    throw new Error(`ElevenLabs speech-to-text ${res.status}: ${msg}`);
+  }
+  return String(data.text || '').trim();
+}
+
+/** Ljud in → text → svar. Returnerar även vad som uppfattades. */
+export async function voice(buffer, type, history = []) {
+  const question = await transcribe(buffer, type);
+  if (!question || question.replace(/[^a-z0-9]/gi, '').length < 2) return { question: '', text: '', audio: null, end: false };
+  return { question, ...(await ask(question, history)) };
+}

@@ -2,19 +2,11 @@
 // som läser upp kanalens senaste YouTube-statistik på engelska. Bara i Live-läget (åtkomstkod).
 import { api, type JarvisBrief } from './api';
 
-// Webbläsarens taligenkänning (Chrome, Edge, Safari). Typerna finns inte i TypeScripts standardbibliotek.
-interface Recognition {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-  abort(): void;
-}
-type RecognitionCtor = new () => Recognition;
+// Rösten spelas in med mikrofonen (MediaRecorder) och görs om till text på servern med ElevenLabs.
+// Det fungerar likadant i alla moderna webbläsare, även Safari på iPhone.
+const canRecord = () => typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+const recordType = () =>
+  ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
 
 /** 0,05 s tystnad som WAV – spelas i klicket för att låsa upp ljudet på iPhone. */
 const SILENT_WAV = (() => {
@@ -38,9 +30,6 @@ const SILENT_WAV = (() => {
   new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)));
   return `data:audio/wav;base64,${btoa(bin)}`;
 })();
-const SpeechRec: RecognitionCtor | undefined =
-  (window as unknown as { SpeechRecognition?: RecognitionCtor }).SpeechRecognition ||
-  (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition;
 
 export class Jarvis {
   private dot: HTMLButtonElement;
@@ -57,7 +46,10 @@ export class Jarvis {
   private raf = 0;
   private open = false;
   private youEl!: HTMLParagraphElement;
-  private rec: Recognition | null = null;
+  private stream: MediaStream | null = null;
+  private recorder: MediaRecorder | null = null;
+  private vadTimer = 0;
+  private micLevel = 0;
   private listening = false;
   private thinking = false;
   private silentRounds = 0;
@@ -65,9 +57,7 @@ export class Jarvis {
   private closeTimer = 0;
   private lastAudio = '';
   private speaking = false;
-  private micOk = false;
   private talkBtn!: HTMLButtonElement;
-  private watchdog = 0;
 
   constructor(root: HTMLElement) {
     this.dot = document.createElement('button');
@@ -103,7 +93,7 @@ export class Jarvis {
     this.overlay.querySelector('.jarvis-replay')!.addEventListener('click', () => {
       this.stopListening();
       this.unlock();
-      this.play(this.lastText, undefined, () => this.listen());
+      this.play(this.lastText, undefined, () => void this.listen());
     });
     this.overlay.addEventListener('click', (e) => e.target === this.overlay && this.hide());
     window.addEventListener('keydown', (e) => e.key === 'Escape' && this.open && this.hide());
@@ -146,7 +136,7 @@ export class Jarvis {
       this.statusEl.textContent = '';
       this.renderStats(brief);
       this.history.push({ role: 'jarvis', text: brief.text });
-      this.play(brief.text, brief.audio, () => this.listen());
+      this.play(brief.text, brief.audio, () => void this.listen());
     } catch (err) {
       if (!this.open) return;
       this.statusEl.textContent = `Sorry, I couldn't read your statistics: ${(err as Error).message}`;
@@ -221,7 +211,7 @@ export class Jarvis {
     this.stopAudio();
     this.stopListening();
     this.silentRounds = 0;
-    this.listen();
+    void this.listen();
   }
 
   /** Visar knappen "Tap to talk" när Jarvis inte lyssnar av sig själv. */
@@ -230,83 +220,116 @@ export class Jarvis {
     this.talkBtn.hidden = false;
   }
 
-  private listen() {
+  /** Lyssnar tills du har pratat klart (en kort tystnad), skickar ljudet till servern och svarar. */
+  private async listen() {
     if (!this.open || this.listening || this.thinking) return;
-    if (!SpeechRec) {
-      this.statusEl.textContent = "Voice input isn't supported in this browser – try Chrome, Edge or Safari.";
+    if (!canRecord()) {
+      this.statusEl.textContent = "Voice input isn't supported in this browser – try Safari or Chrome.";
       this.talkBtn.hidden = true;
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = 'en-US';
-    rec.interimResults = true;
-    rec.continuous = false;
-    let finalText = '';
-    let interim = '';
-    rec.onresult = (e) => {
-      interim = '';
-      finalText = ''; // resultatlistan innehåller allt som sagts hittills – räkna om varje gång
-      // Avsluta 2,5 s efter senaste ordet – iPhone avslutar inte alltid själv
-      clearTimeout(this.watchdog);
-      this.watchdog = window.setTimeout(() => rec.stop(), 2500);
-      for (let i = 0; i < e.results.length; i++) {
-        const res = e.results[i];
-        if (res.isFinal) finalText += res[0].transcript;
-        else interim += res[0].transcript;
-      }
-      this.youEl.textContent = `You: ${(finalText || interim).trim()}`;
-    };
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        this.showTalk('Allow the microphone in your browser settings, then tap the button.');
-        this.silentRounds = 99;
-      }
-    };
-    rec.onend = () => {
-      clearTimeout(this.watchdog);
+    this.listening = true;
+    this.talkBtn.hidden = true;
+    this.statusEl.textContent = 'Listening…';
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch {
       this.listening = false;
-      this.rec = null;
-      if (!this.open) return;
-      const q = (finalText || interim).trim();
-      if (q) {
+      this.silentRounds = 99;
+      this.showTalk('Allow the microphone in your browser settings, then tap the button.');
+      return;
+    }
+    if (!this.open || !this.listening) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    this.stream = stream;
+    const type = recordType();
+    const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    this.recorder = rec;
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+
+    // Märker när du pratar och när du har slutat (ljudnivån från mikrofonen)
+    let heard = false;
+    let lastSound = performance.now();
+    const started = performance.now();
+    let analyser: AnalyserNode | null = null;
+    try {
+      this.actx ??= new AudioContext();
+      void this.actx.resume();
+      analyser = this.actx.createAnalyser();
+      analyser.fftSize = 512;
+      this.actx.createMediaStreamSource(stream).connect(analyser);
+    } catch {
+      analyser = null;
+    }
+    const buf = new Float32Array(512);
+    this.vadTimer = window.setInterval(() => {
+      const now = performance.now();
+      if (analyser) {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += v * v;
+        const rms = Math.sqrt(sum / buf.length);
+        this.micLevel = Math.min(1, rms * 8);
+        if (rms > 0.02) {
+          if (!heard) this.youEl.textContent = 'You: …';
+          heard = true;
+          lastSound = now;
+        }
+      } else if (now - started > 6000) heard = true; // utan nivåmätning: spela in 6 s
+      if ((heard && now - lastSound > 1300) || now - started > (heard ? 20000 : 8000)) rec.stop();
+    }, 100);
+
+    rec.onstop = () => {
+      clearInterval(this.vadTimer);
+      this.micLevel = 0;
+      stream.getTracks().forEach((t) => t.stop()); // mikrofonen av direkt
+      this.stream = null;
+      this.recorder = null;
+      const wasListening = this.listening;
+      this.listening = false;
+      if (!this.open || !wasListening) return;
+      if (heard && chunks.length) {
         this.silentRounds = 0;
-        void this.answer(q);
-      } else if (++this.silentRounds < 3) {
-        this.listen(); // tyst – lyssna en stund till
-      } else if (this.silentRounds < 99) {
+        void this.answer(new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' }));
+      } else if (++this.silentRounds < 2) {
+        void this.listen(); // tyst – lyssna en stund till
+      } else {
         this.showTalk('Tap the button whenever you want to talk.');
       }
     };
-    try {
-      rec.start();
-      this.rec = rec;
-      this.listening = true;
-      this.talkBtn.hidden = true;
-      this.statusEl.textContent = 'Listening…';
-      // Hörs inget alls på 10 s: avsluta och visa knappen
-      clearTimeout(this.watchdog);
-      this.watchdog = window.setTimeout(() => rec.stop(), 10000);
-    } catch {
-      this.showTalk('Tap the button to talk.');
-    }
+    rec.start(250);
   }
 
   private stopListening() {
-    clearTimeout(this.watchdog);
-    this.rec?.abort();
-    this.rec = null;
-    this.listening = false;
+    clearInterval(this.vadTimer);
+    this.listening = false; // onstop ser att lyssnandet avbröts och skickar inget
+    if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.recorder = null;
+    this.micLevel = 0;
   }
 
-  private async answer(question: string) {
+  private async answer(audio: Blob) {
     this.thinking = true;
     this.talkBtn.hidden = true;
     this.statusEl.textContent = 'Thinking…';
-    this.youEl.textContent = `You: ${question}`;
     try {
-      const res = await api.jarvisAsk(question, this.history);
+      const res = await api.jarvisVoice(audio, this.history);
       if (!this.open) return;
-      this.history.push({ role: 'user', text: question }, { role: 'jarvis', text: res.text });
+      if (!res.question) {
+        this.thinking = false;
+        this.youEl.textContent = '';
+        this.statusEl.textContent = "I didn't catch that.";
+        void this.listen();
+        return;
+      }
+      this.youEl.textContent = `You: ${res.question}`;
+      this.history.push({ role: 'user', text: res.question }, { role: 'jarvis', text: res.text });
       this.lastText = res.text;
       this.textEl.textContent = res.text;
       this.statusEl.textContent = '';
@@ -315,7 +338,7 @@ export class Jarvis {
         if (res.end) {
           this.showTalk('Tap the button whenever you want to talk.');
           this.closeTimer = window.setTimeout(() => this.open && !this.listening && this.hide(), 2500);
-        } else this.listen();
+        } else void this.listen();
       });
     } catch (err) {
       this.thinking = false;
@@ -361,16 +384,6 @@ export class Jarvis {
       u.volume = 0;
       speechSynthesis.speak(u);
     }
-    // Fråga om mikrofonen redan nu, så att Jarvis sedan kan lyssna av sig själv
-    if (SpeechRec && !this.micOk && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then((stream) => {
-          stream.getTracks().forEach((t) => t.stop()); // stängs direkt – lyssnandet sköts av taligenkänningen
-          this.micOk = true;
-        })
-        .catch(() => {});
-    }
   }
 
   private stopAudio() {
@@ -404,7 +417,7 @@ export class Jarvis {
         this.analyser.getByteFrequencyData(data);
         target = data.reduce((s, v) => s + v, 0) / data.length / 140;
       } else if (this.speakingFake) target = 0.35 + Math.abs(Math.sin(t * 9)) * 0.4;
-      if (this.listening && !target) target = 0.12 + Math.abs(Math.sin(t * 2.2)) * 0.12; // lugn puls när Jarvis lyssnar
+      if (this.listening && !target) target = 0.12 + Math.abs(Math.sin(t * 2.2)) * 0.1 + this.micLevel * 0.6; // lyssnar: lugn puls + din röst
       if (this.thinking) target = 0.1 + Math.abs(Math.sin(t * 6)) * 0.08;
       this.level += (Math.min(1, target) - this.level) * 0.2;
       const lv = this.level;
