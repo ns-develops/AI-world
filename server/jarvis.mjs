@@ -8,6 +8,10 @@ import * as youtube from './youtube.mjs';
 // Ändra med JARVIS_RPM_LOW / JARVIS_RPM_HIGH i Railway om du vill räkna annorlunda.
 const rpm = () => ({ low: Number(process.env.JARVIS_RPM_LOW || 0.02), high: Number(process.env.JARVIS_RPM_HIGH || 0.06) });
 
+// Den andra ön har inga agenter än – Jarvis säger det tills det finns statistik därifrån
+const CCC_LINE = 'I have no statistics for the Commercial Content Creator team yet.';
+const withCcc = (text) => (/Commercial Content Creator/i.test(text) ? text : `${text} ${CCC_LINE}`);
+
 const fmt = (n) => Number(n).toLocaleString('en-US');
 const usd = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`;
 
@@ -41,6 +45,7 @@ function templateBriefing(stats, est) {
   parts.push(
     `By my own estimate, at ${usd(est.rpmLow)} to ${usd(est.rpmHigh)} per thousand views, that could be around ${usd(est.low)} to ${usd(est.high)} in revenue${est.monetizable ? '' : ' once the channel is monetized'}.`,
   );
+  parts.push(CCC_LINE);
   parts.push('Have a wonderful day!');
   return parts.join(' ');
 }
@@ -60,7 +65,8 @@ async function briefingText(stats, est) {
         'You are Jarvis, a warm, upbeat AI assistant who gives the YouTube channel owner a short spoken morning briefing. ' +
         'Always start with exactly "Good Morning Sunshine!". Speak in English, in plain sentences suited for text-to-speech (no lists, no emojis, no markdown). ' +
         'Mention subscribers, total views, the latest clips and their views, and the revenue estimate as a range, making clear it is your own estimate' +
-        ' (and, if the channel is not monetized yet, that it would apply once it is). Use only the numbers given. Max 110 words.',
+        ' (and, if the channel is not monetized yet, that it would apply once it is). ' +
+        `Before saying goodbye, say exactly: "${CCC_LINE}" Use only the numbers given. Max 120 words.`,
       prompt: JSON.stringify(data),
       maxTokens: 1000,
     });
@@ -75,7 +81,7 @@ async function briefingText(stats, est) {
     if (!/\$\s?\d|revenue|dollars?/i.test(clean)) {
       clean += ` By my own estimate, that could be around ${usd(est.low)} to ${usd(est.high)} in revenue${est.monetizable ? '' : ' once the channel is monetized'}.`;
     }
-    return clean;
+    return withCcc(clean);
   } catch {
     return templateBriefing(stats, est);
   }
@@ -121,7 +127,7 @@ export async function briefing() {
 async function freshBriefing() {
   const yt = await youtube.status();
   if (!yt.connected) {
-    const text = 'Good Morning Sunshine! Connect your YouTube channel at the top right, and I will read your latest view statistics for you.';
+    const text = `Good Morning Sunshine! Connect your YouTube channel at the top right, and I will read your latest view statistics for you. ${CCC_LINE}`;
     return { text, audio: await speak(text), stats: null, estimate: null };
   }
   const stats = await youtube.channelStats();
