@@ -9,10 +9,11 @@ const ROAD_RADIUS = 10.5;
 const WALK_TIME = 2.2;
 const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "Commercial Content Creator"
 const BEACH: [number, number, number] = [-6, 0, -54]; // liten strand med skyskrapor
+const ISLAND3: [number, number, number] = [56, 0, 36]; // ön "No Website Finder"
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 interface CccMember {
-  kind: 'writer' | 'clips' | 'producer' | 'ceo' | 'publisher';
+  kind: 'writer' | 'clips' | 'producer' | 'ceo' | 'publisher' | 'finder' | 'researcher' | 'builder' | 'mailer';
   name: string;
   role: string;
   color: number;
@@ -82,7 +83,7 @@ export class World {
   private cityLights: THREE.MeshStandardMaterial[] = [];
   private beachTip?: THREE.Mesh;
   private cccRobots: { body: THREE.Group; phase: number }[] = [];
-  private cccAnimated: { obj: THREE.Object3D; kind: 'float' | 'orbit' | 'glow' | 'bob' | 'spin' | 'rise'; base?: number; center?: THREE.Vector3 }[] = [];
+  private cccAnimated: { obj: THREE.Object3D; kind: 'float' | 'orbit' | 'glow' | 'bob' | 'spin' | 'rise' | 'search' | 'build' | 'fly'; base?: number; center?: THREE.Vector3 }[] = [];
   private readonly sky = { day: new THREE.Color(0xbfe6ff), night: new THREE.Color(0x0b1030) };
   private readonly water = { day: new THREE.Color(0x6cc4f0), night: new THREE.Color(0x173458) };
   private readonly sunColor = { day: new THREE.Color(0xfff3dc), night: new THREE.Color(0x8fa6ff) };
@@ -205,6 +206,7 @@ export class World {
     this.buildDock(s);
     this.buildSecondIsland(s, new THREE.Vector3(...ISLAND2));
     this.buildBeach(s, new THREE.Vector3(...BEACH));
+    this.buildThirdIsland(s, new THREE.Vector3(...ISLAND3));
 
     // Moln
     const cloudMat = mat(0xffffff, { roughness: 1, transparent: true });
@@ -298,6 +300,58 @@ export class World {
     }
   }
 
+  // ---------- Ön "No Website Finder": hittar företag utan hemsida, bygger en och mejlar dem ----------
+  private buildThirdIsland(s: THREE.Scene, center: THREE.Vector3) {
+    const g = new THREE.Group();
+    g.position.copy(center);
+    s.add(g);
+
+    g.add(mesh(new THREE.CylinderGeometry(22, 20, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0));
+    const road = new THREE.Mesh(new THREE.RingGeometry(ROAD_RADIUS - 1.1, ROAD_RADIUS + 1.1, 96), mat(0xe9dcc0));
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.02;
+    road.receiveShadow = true;
+    g.add(road);
+
+    g.add(mesh(new THREE.CylinderGeometry(4.2, 4.6, 0.4, 48), mat(0xfaf6ee), 0, 0.2, 0));
+    g.add(mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.4, 12), mat(0xd7d2c8), 0, 1.4, 0));
+    const core = mesh(new THREE.DodecahedronGeometry(1.2, 0), mat(0xffffff, { emissive: 0x2ec4a6, emissiveIntensity: 0.6, flatShading: true }), 0, 3.2, 0);
+    g.add(core);
+    this.cccAnimated.push({ obj: core, kind: 'bob', base: 3.2 });
+    const label = this.makeLabel('No Website Finder', 'world-title');
+    label.position.set(0, 5.2, 0);
+    g.add(label);
+
+    // Fem stationer: hitta företag → samla info → bygg hemsida → CEO godkänner → skicka mejl
+    const step = (Math.PI * 2) / 5;
+    const team: CccMember[] = [
+      { kind: 'finder', name: 'Lead Finder', role: 'Hittar företag utan hemsida', color: 0xffa94d, css: '#ffa94d', angle: Math.PI / 2 + step },
+      { kind: 'researcher', name: 'Business Researcher', role: 'Samlar info om företaget', color: 0x4f8cff, css: '#4f8cff', angle: Math.PI / 2 },
+      { kind: 'builder', name: 'Web Builder', role: 'Bygger hemsidan', color: 0x2ec4a6, css: '#2ec4a6', angle: Math.PI / 2 - step },
+      { kind: 'ceo', name: 'CEO – Du', role: 'Godkänner hemsida & mejl', color: 0xff6fb5, css: '#ff6fb5', angle: Math.PI / 2 - step * 2 },
+      { kind: 'mailer', name: 'Outreach Mailer', role: 'Mejlar företaget om hemsidan', color: 0xb07cff, css: '#b07cff', angle: Math.PI / 2 + step * 2 },
+    ];
+    for (const m of team) this.buildCccStation(g, m);
+
+    const trunk = mat(0x8a5a3b);
+    const leaves = [mat(0x5fb25a, { flatShading: true }), mat(0x4e9f55, { flatShading: true }), mat(0x77c26a, { flatShading: true })];
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 17.5 + Math.random() * 3.5;
+      const tree = new THREE.Group();
+      tree.add(mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.2, 6), trunk, 0, 0.6, 0));
+      tree.add(mesh(new THREE.ConeGeometry(1, 2.2, 7), leaves[i % 3], 0, 2.1, 0));
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      tree.scale.setScalar(0.7 + Math.random() * 0.6);
+      g.add(tree);
+    }
+    const bush = mat(0x6dbb5e, { flatShading: true });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.3;
+      g.add(mesh(new THREE.IcosahedronGeometry(0.6, 0), bush, Math.cos(a) * 6.5, 0.4, Math.sin(a) * 6.5));
+    }
+  }
+
   // ---------- Commercial Content Creator: stationer och robotar ----------
   private buildCccStation(island: THREE.Group, m: CccMember) {
     const R = 14;
@@ -343,6 +397,76 @@ export class World {
         clip.userData.offset = (i / 3) * Math.PI * 2;
         g.add(clip);
         this.cccAnimated.push({ obj: clip, kind: 'orbit', base: 2.6, center: new THREE.Vector3(1.1, 0, -0.8) });
+      }
+    } else if (m.kind === 'finder') {
+      // karta på ett bord med nålar, och ett förstoringsglas som svävar och letar
+      g.add(mesh(new THREE.BoxGeometry(3, 0.2, 1.8), mat(0xc79a6a), 0, 1.2, -0.6));
+      for (const [x, z] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 0.1], [1.3, 0.1]]) g.add(mesh(new THREE.BoxGeometry(0.15, 1.1, 0.15), mat(0xa07850), x, 0.6, z));
+      g.add(mesh(new THREE.BoxGeometry(2.7, 0.02, 1.5), mat(0xd8f0c8), 0, 1.31, -0.6));
+      [0xff4d5e, 0xffc83d, 0x4f8cff, 0xff4d5e].forEach((c, i) => {
+        g.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 6), mat(0x3a3f52), -0.9 + i * 0.6, 1.5, -0.9 + (i % 2) * 0.5));
+        g.add(mesh(new THREE.SphereGeometry(0.1, 10, 8), mat(c), -0.9 + i * 0.6, 1.7, -0.9 + (i % 2) * 0.5));
+      });
+      const lens = new THREE.Group();
+      lens.add(mesh(new THREE.TorusGeometry(0.55, 0.09, 10, 28), mat(m.color)));
+      lens.add(mesh(new THREE.CircleGeometry(0.5, 24), mat(0xbfe6ff, { transparent: true, opacity: 0.55, side: THREE.DoubleSide })));
+      lens.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.8, 8), mat(0x3a3f52), 0.55, -0.55, 0).rotateZ(Math.PI / 4));
+      lens.rotation.x = -Math.PI / 2.6;
+      lens.position.set(0, 2.6, -0.6);
+      g.add(lens);
+      this.cccAnimated.push({ obj: lens, kind: 'search', base: 2.6, center: new THREE.Vector3(0, 0, -0.6) });
+    } else if (m.kind === 'researcher') {
+      // arkivskåp, en anslagstavla och infokort som svävar
+      g.add(mesh(new THREE.BoxGeometry(1, 1.9, 0.8), mat(0x9aa1b5, { metalness: 0.4, roughness: 0.4 }), -1.5, 0.95 + 0.25, -0.9));
+      for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.8, 0.05, 0.02), dark, -1.5, 0.75 + i * 0.55, -0.49));
+      g.add(mesh(new THREE.BoxGeometry(2, 1.4, 0.1), mat(0xc79a6a), 0.7, 2.1, -1.4));
+      [0xffffff, 0xfff3b0, 0xd6ecff, 0xffd6e8].forEach((c, i) => g.add(mesh(new THREE.BoxGeometry(0.45, 0.35, 0.02), mat(c), 0.25 + (i % 2) * 0.9, 2.35 - Math.floor(i / 2) * 0.55, -1.34)));
+      for (let i = 0; i < 3; i++) {
+        const card = mesh(new THREE.PlaneGeometry(0.6, 0.4), mat(0xffffff, { emissive: m.color, emissiveIntensity: 0.15, side: THREE.DoubleSide }), -0.6 + i * 0.6, 3.2, -0.6);
+        card.userData.offset = i * 1.3;
+        g.add(card);
+        this.cccAnimated.push({ obj: card, kind: 'float', base: 3.2 });
+      }
+    } else if (m.kind === 'builder') {
+      // stor webbläsare där hemsidan byggs, block för block
+      g.add(mesh(new THREE.BoxGeometry(3.4, 2.4, 0.15), dark, 0, 2.4, -1.4));
+      g.add(mesh(new THREE.PlaneGeometry(3.2, 2.2), mat(0xffffff), 0, 2.4, -1.32));
+      g.add(mesh(new THREE.PlaneGeometry(3.2, 0.25), mat(0xe3e7ef), 0, 3.38, -1.31));
+      [0xff5f57, 0xffbd2e, 0x28c840].forEach((c, i) => g.add(mesh(new THREE.CircleGeometry(0.06, 12), mat(c), -1.45 + i * 0.18, 3.38, -1.3)));
+      const blocks: [number, number, number, number, number][] = [
+        [0, 2.95, 2.9, 0.5, m.color],
+        [-0.75, 2.2, 1.4, 0.8, 0xd6ecff],
+        [0.75, 2.35, 1.4, 0.5, 0xfff3b0],
+        [0.75, 1.9, 1.4, 0.3, 0xffd6e8],
+        [0, 1.5, 2.9, 0.3, 0xe3e7ef],
+      ];
+      blocks.forEach(([x, y, w, h, c], i) => {
+        const b = mesh(new THREE.PlaneGeometry(w, h), mat(c, { emissive: c, emissiveIntensity: 0.15 }), x, y, -1.29);
+        b.userData.offset = i;
+        g.add(b);
+        this.cccAnimated.push({ obj: b, kind: 'build' });
+      });
+      for (const x of [-1.4, 1.4]) g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 6), dark, x, 0.75, -1.4));
+    } else if (m.kind === 'mailer') {
+      // brevlåda och kuvert som flyger iväg
+      g.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.4, 8), mat(0x3a3f52), -0.8, 0.95, -0.9));
+      const box = new THREE.Group();
+      box.add(mesh(new THREE.BoxGeometry(0.9, 0.7, 1.2), mat(m.color)));
+      box.add(mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.2, 16, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(Math.PI / 2), mat(m.color), 0, 0.35, 0));
+      box.add(mesh(new THREE.BoxGeometry(0.05, 0.5, 0.1), mat(0xff4d5e), 0.48, 0.5, 0.3));
+      box.position.set(-0.8, 2, -0.9);
+      g.add(box);
+      g.add(mesh(new THREE.BoxGeometry(1.6, 1, 0.9), mat(0x3a3f52), 1, 0.75, -1));
+      g.add(mesh(new THREE.BoxGeometry(1, 0.08, 0.6), dark, 1, 1.32, -0.9));
+      for (let i = 0; i < 3; i++) {
+        const env = new THREE.Group();
+        env.add(mesh(new THREE.BoxGeometry(0.5, 0.32, 0.02), mat(0xffffff)));
+        env.add(mesh(new THREE.ConeGeometry(0.2, 0.18, 4).rotateZ(Math.PI).rotateY(Math.PI / 4), mat(0xe3e7ef), 0, 0.06, 0.02));
+        env.position.set(1, 1.6, -0.9);
+        env.userData.offset = i * 0.55;
+        env.userData.x = 1;
+        g.add(env);
+        this.cccAnimated.push({ obj: env, kind: 'fly', base: 1.6 });
       }
     } else if (m.kind === 'ceo') {
       // guldigt skrivbord, stol och en lampa som visar att något väntar på godkännande
@@ -486,6 +610,22 @@ export class World {
         o.rotation.y = t;
       } else if (a.kind === 'spin') {
         o.rotation.y = t * 0.6;
+      } else if (a.kind === 'search') {
+        // förstoringsglaset sveper över kartan
+        o.position.set(a.center!.x + Math.sin(t * 0.9) * 1, (a.base ?? 2.6) + Math.sin(t * 2) * 0.1, a.center!.z + Math.sin(t * 1.3) * 0.4);
+      } else if (a.kind === 'build') {
+        // hemsidans block dyker upp ett i taget och börjar om
+        const p = (t * 0.6) % 6;
+        const on = p > o.userData.offset;
+        const sc = on ? Math.min(1, (p - o.userData.offset) * 3) : 0.001;
+        o.scale.set(sc, sc, 1);
+      } else if (a.kind === 'fly') {
+        // kuverten flyger upp och iväg
+        const p = (t * 0.45 + o.userData.offset) % 1.6;
+        o.position.y = (a.base ?? 1.6) + p * 2;
+        o.position.x = o.userData.x + p * 0.8;
+        o.rotation.z = Math.sin(t * 4 + o.userData.offset) * 0.2;
+        o.scale.setScalar(Math.max(0.001, 1 - p / 1.8));
       } else if (a.kind === 'rise') {
         const p = (t * 0.5 + o.userData.offset) % 1.6;
         o.position.y = (a.base ?? 2.6) + p * 1.2;
@@ -965,7 +1105,7 @@ export class World {
   private clampTarget() {
     const t = this.controls.target;
     const x = THREE.MathUtils.clamp(t.x, -40, ISLAND2[0] + 40);
-    const z = THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, 40);
+    const z = THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, ISLAND3[2] + 10);
     const dx = x - t.x;
     const dz = z - t.z;
     if (dx || dz) {
