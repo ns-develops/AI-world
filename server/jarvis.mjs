@@ -10,7 +10,12 @@ const rpm = () => ({ low: Number(process.env.JARVIS_RPM_LOW || 0.02), high: Numb
 
 // Den andra ön har inga agenter än – Jarvis säger det tills det finns statistik därifrån
 const CCC_LINE = 'I have no statistics for the Commercial Content Creator team yet.';
-const withCcc = (text) => (/Commercial Content Creator/i.test(text) ? text : `${text} ${CCC_LINE}`);
+const NWF_LINE = 'I have no information about the No Website Finder team yet.';
+const withCcc = (text) => {
+  let out = /Commercial Content Creator/i.test(text) ? text : `${text} ${CCC_LINE}`;
+  if (!/No Website Finder/i.test(out)) out = `${out} ${NWF_LINE}`;
+  return out;
+};
 // Sista meningen i varje genomgång
 const CLOSING = 'Anything else you want me to check or follow up on?';
 const withClosing = (text) => (text.trim().endsWith(CLOSING) ? text.trim() : `${text.trim()} ${CLOSING}`);
@@ -49,6 +54,7 @@ function templateBriefing(stats, est) {
     `By my own estimate, at ${usd(est.rpmLow)} to ${usd(est.rpmHigh)} per thousand views, that could be around ${usd(est.low)} to ${usd(est.high)} in revenue${est.monetizable ? '' : ' once the channel is monetized'}.`,
   );
   parts.push(CCC_LINE);
+  parts.push(NWF_LINE);
   parts.push(CLOSING);
   return parts.join(' ');
 }
@@ -69,7 +75,7 @@ async function briefingText(stats, est) {
         'Always start with exactly "Good Morning Sunshine!". Speak in English, in plain sentences suited for text-to-speech (no lists, no emojis, no markdown). ' +
         'Mention subscribers, total views, the latest clips and their views, and the revenue estimate as a range, making clear it is your own estimate' +
         ' (and, if the channel is not monetized yet, that it would apply once it is). ' +
-        `Then say exactly: "${CCC_LINE}" End with exactly: "${CLOSING}" Use only the numbers given. Max 120 words.`,
+        `Then say exactly: "${CCC_LINE}" and then exactly: "${NWF_LINE}" End with exactly: "${CLOSING}" Use only the numbers given. Max 120 words.`,
       prompt: JSON.stringify(data),
       maxTokens: 1000,
     });
@@ -132,7 +138,7 @@ export async function briefing() {
 async function freshBriefing() {
   const yt = await youtube.status();
   if (!yt.connected) {
-    const text = `Good Morning Sunshine! Connect your YouTube channel at the top right, and I will read your latest view statistics for you. ${CCC_LINE} ${CLOSING}`;
+    const text = `Good Morning Sunshine! Connect your YouTube channel at the top right, and I will read your latest view statistics for you. ${CCC_LINE} ${NWF_LINE} ${CLOSING}`;
     return { text, audio: await speak(text), stats: null, estimate: null };
   }
   const stats = await youtube.channelStats();
@@ -190,6 +196,7 @@ export async function ask(question, history = []) {
           videos: stats.videos.slice(0, 50).map(({ title, views, likes, comments, privacy, publishedAt }) => ({ title, views, likes, comments, privacy, publishedAt })),
           revenueEstimateUsd: { low: Number(est.low.toFixed(2)), high: Number(est.high.toFixed(2)), rpmLow: est.rpmLow, rpmHigh: est.rpmHigh, channelMonetized: est.monetizable },
           commercialContentCreatorTeam: 'no statistics yet',
+          noWebsiteFinderTeam: 'no information yet',
         }
       : { youtube: 'not connected – ask the user to connect YouTube at the top right' };
     const convo = history
