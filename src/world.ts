@@ -10,6 +10,7 @@ const WALK_TIME = 2.2;
 const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "Commercial Content Creator"
 const BEACH: [number, number, number] = [-6, 0, -54]; // liten strand med skyskrapor
 const ISLAND3: [number, number, number] = [56, 0, 36]; // ön "No Website Finder"
+const ISLAND4: [number, number, number] = [-62, 0, -6]; // ön "New Ideas" – natur och en sten med idéer
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 interface CccMember {
@@ -90,6 +91,9 @@ export class World {
   private readonly hemiSky = { day: new THREE.Color(0xffffff), night: new THREE.Color(0x6f7fc0) };
   private raycaster = new THREE.Raycaster();
   onSelect: (id: AgentId) => void = () => {};
+  /** Anropas när man klickar på stenen på ön New Ideas */
+  onIdeas: () => void = () => {};
+  private ideaStone?: THREE.Object3D;
 
   constructor(private container: HTMLElement) {
     const { clientWidth: w, clientHeight: h } = container;
@@ -207,6 +211,7 @@ export class World {
     this.buildSecondIsland(s, new THREE.Vector3(...ISLAND2));
     this.buildBeach(s, new THREE.Vector3(...BEACH));
     this.buildThirdIsland(s, new THREE.Vector3(...ISLAND3));
+    this.buildIdeasIsland(s, new THREE.Vector3(...ISLAND4));
 
     // Moln
     const cloudMat = mat(0xffffff, { roughness: 1, transparent: true });
@@ -297,6 +302,100 @@ export class World {
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 + 0.3;
       g.add(mesh(new THREE.IcosahedronGeometry(0.6, 0), bush, Math.cos(a) * 6.5, 0.4, Math.sin(a) * 6.5));
+    }
+  }
+
+  // ---------- Ön "New Ideas": bara natur, och en sten i mitten med dagens idéer ----------
+  private buildIdeasIsland(s: THREE.Scene, center: THREE.Vector3) {
+    const g = new THREE.Group();
+    g.position.copy(center);
+    s.add(g);
+
+    g.add(mesh(new THREE.CylinderGeometry(18, 16.5, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0));
+    g.add(mesh(new THREE.CylinderGeometry(19, 19, 0.6, 64), mat(0xf2dfa6), 0, -1.9, 0));
+
+    // Stigar av stenplattor in mot stenen
+    const slab = mat(0xd9d4c7);
+    for (const a of [Math.PI / 2, Math.PI / 2 + 2.1, Math.PI / 2 - 2.1])
+      for (let i = 0; i < 6; i++) {
+        const r = 4.5 + i * 1.6;
+        const p = mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.12, 10), slab, Math.cos(a) * r + Math.sin(i) * 0.2, 0.06, Math.sin(a) * r);
+        g.add(p);
+      }
+
+    // Stenen i mitten, med texten "New Ideas" inristad på framsidan
+    const stone = new THREE.Group();
+    const rockMat = mat(0x9aa0a8, { flatShading: true, roughness: 0.95 });
+    const rock = mesh(new THREE.DodecahedronGeometry(2.2, 1), rockMat, 0, 1.6, 0);
+    rock.scale.set(1.35, 0.95, 0.85);
+    stone.add(rock);
+    stone.add(mesh(new THREE.DodecahedronGeometry(0.8, 0), rockMat, 2.4, 0.4, 0.8));
+    stone.add(mesh(new THREE.DodecahedronGeometry(0.6, 0), rockMat, -2.5, 0.3, 0.5));
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 192;
+    const cx = canvas.getContext('2d')!;
+    cx.font = '700 92px Fredoka, system-ui, sans-serif';
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+    cx.fillStyle = 'rgba(40,40,48,0.55)'; // skugga – ser inristat ut
+    cx.fillText('New Ideas', 258, 100);
+    cx.fillStyle = '#f7f3ea';
+    cx.fillText('New Ideas', 254, 96);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const text = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.2), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, emissive: 0xffe9a8, emissiveMap: tex, emissiveIntensity: 0.25 }));
+    text.position.set(0, 1.75, 1.6);
+    text.rotation.x = -0.12;
+    stone.add(text);
+    // en liten glödlampa av ljus som svävar ovanför – här föds idéerna
+    const bulb = mesh(new THREE.SphereGeometry(0.35, 20, 16), mat(0xfff3b0, { emissive: 0xffd45e, emissiveIntensity: 1.6 }), 0, 4.1, 0);
+    stone.add(bulb);
+    this.cccAnimated.push({ obj: bulb, kind: 'bob', base: 4.1 });
+    const bulbLight = new THREE.PointLight(0xffd45e, 6, 9);
+    bulbLight.position.set(0, 4, 0);
+    stone.add(bulbLight);
+    stone.scale.setScalar(1.3); // lite större än mittpunkterna på de andra öarna
+    g.add(stone);
+    this.ideaStone = stone;
+    const hint = this.makeLabel('Klicka på stenen för dagens idéer', 'idea-hint');
+    hint.position.set(0, 6.9, 0);
+    g.add(hint);
+
+    // Natur: träd, blommor, buskar och några stenar
+    const trunk = mat(0x8a5a3b);
+    const leaves = [mat(0x5fb25a, { flatShading: true }), mat(0x4e9f55, { flatShading: true }), mat(0x77c26a, { flatShading: true })];
+    const round = [mat(0x6dbb5e, { flatShading: true }), mat(0x83c96b, { flatShading: true })];
+    for (let i = 0; i < 46; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 7 + Math.random() * 9.5;
+      // håll stigarna fria
+      if ([Math.PI / 2, Math.PI / 2 + 2.1, Math.PI / 2 - 2.1].some((p) => Math.abs(Math.atan2(Math.sin(a - p), Math.cos(a - p))) < 0.22)) continue;
+      const tree = new THREE.Group();
+      if (i % 3 === 0) {
+        tree.add(mesh(new THREE.CylinderGeometry(0.2, 0.28, 1.4, 6), trunk, 0, 0.7, 0));
+        tree.add(mesh(new THREE.IcosahedronGeometry(1.1, 0), round[i % 2], 0, 2.1, 0));
+      } else {
+        tree.add(mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.2, 6), trunk, 0, 0.6, 0));
+        tree.add(mesh(new THREE.ConeGeometry(1, 2.2, 7), leaves[i % 3], 0, 2.1, 0));
+      }
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      tree.scale.setScalar(0.7 + Math.random() * 0.7);
+      g.add(tree);
+    }
+    const flowerColors = [0xff6b6b, 0xffd43b, 0xff6fb5, 0xffffff, 0xb07cff];
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 3.6 + Math.random() * 12;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      g.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 4), mat(0x3e8e3a), x, 0.17, z));
+      g.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), mat(flowerColors[i % flowerColors.length]), x, 0.38, z));
+    }
+    const pebble = mat(0xb5b9c0, { flatShading: true });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.4;
+      g.add(mesh(new THREE.DodecahedronGeometry(0.3 + (i % 3) * 0.15, 0), pebble, Math.cos(a) * 15.5, 0.15, Math.sin(a) * 15.5));
     }
   }
 
@@ -1104,7 +1203,7 @@ export class World {
   /** Håller kameran inom området runt de två öarna. */
   private clampTarget() {
     const t = this.controls.target;
-    const x = THREE.MathUtils.clamp(t.x, -40, ISLAND2[0] + 40);
+    const x = THREE.MathUtils.clamp(t.x, ISLAND4[0] - 10, ISLAND2[0] + 40);
     const z = THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, ISLAND3[2] + 10);
     const dx = x - t.x;
     const dz = z - t.z;
@@ -1244,6 +1343,7 @@ export class World {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(p, this.camera);
+    if (this.ideaStone && this.raycaster.intersectObject(this.ideaStone, true).length) return this.onIdeas();
     const hit = this.raycaster.intersectObjects([...this.agents.values()].map((a) => a.body), true)[0];
     const id = hit?.object.userData.agent as AgentId | undefined;
     if (id) this.onSelect(id);

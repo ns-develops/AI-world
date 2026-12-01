@@ -211,3 +211,23 @@ details { margin-top: 12px; font-size: 13px; }
 .jarvis-talk { margin-top: 10px; background: linear-gradient(135deg, #ff6fb5, #b07cff); color: #fff; border: 0; border-radius: 999px; padding: 12px 26px; font: inherit; font-weight: 600; font-size: 16px; cursor: pointer; box-shadow: 0 0 18px #ff6fb588; }
 .jarvis-talk[hidden] { display: none; }
 .jarvis-replay { margin-top: 8px; background: #ff6fb5; color: #fff; border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; font: inherit; }
+
+/* New Ideas-ön */
+.idea-hint { background: #fffdf8dd; color: #3a3f52; font-size: 11px; padding: 3px 9px; border-radius: 999px; border-bottom: 2px solid #ffd45e; pointer-events: none; white-space: nowrap; }
+.ideas-overlay { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; padding: 16px; background: #0b102055; }
+.ideas-overlay[hidden] { display: none; }
+.ideas-card { position: relative; width: min(640px, 100%); max-height: 86dvh; overflow-y: auto; background: var(--bg); border-radius: 20px; padding: 22px 22px 18px; box-shadow: 0 20px 60px #0004; border-top: 5px solid #ffd45e; }
+.ideas-card h2 { margin: 0 0 4px; }
+.ideas-close { position: absolute; top: 12px; right: 12px; border: 0; background: #0000000d; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
+.ideas-muted { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+.idea { border: 1px solid #ece6d8; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
+.idea h3 { margin: 6px 0 4px; font-size: 16px; }
+.idea p { margin: 0 0 6px; font-size: 14px; line-height: 1.45; }
+.idea ol { margin: 4px 0 0; padding-left: 20px; font-size: 13px; color: #3a3f52; }
+.idea-top { display: flex; justify-content: space-between; align-items: center; }
+.idea-cat { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #eef1f7; }
+.idea-cat.cat-app { background: #dbe7ff; } .idea-cat.cat-hemsida { background: #d6f5ec; } .idea-cat.cat-ai-agent { background: #ffe0ef; } .idea-cat.cat-annat { background: #fff1c7; }
+.idea-effort { font-size: 11px; color: var(--muted); }
+.idea-money { color: #3a3f52; }
+.ideas-history summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 6px 0; }
+.ideas-history h4 { margin: 12px 0 6px; text-transform: capitalize; font-size: 13px; }

@@ -2,6 +2,7 @@ import './style.css';
 import { World } from './world';
 import { UI } from './ui';
 import { Jarvis } from './jarvis';
+import { IdeasPanel } from './ideas';
 import { api } from './api';
 import { AGENTS } from './agents';
 import type { AgentId } from './types';
@@ -9,6 +10,8 @@ import type { AgentId } from './types';
 const world = new World(document.getElementById('world')!);
 const ui = new UI(document.getElementById('ui')!);
 const jarvis = new Jarvis(document.body);
+const ideas = new IdeasPanel(document.body);
+world.onIdeas = () => void ideas.show();
 
 world.onSelect = (id: AgentId) => {
   ui.setFilter(id);
@@ -21,6 +24,7 @@ void api.connect(
       case 'hello':
         ui.setConnection(true, e.state);
         jarvis.setEnabled(e.state.mode !== 'demo'); // bara i Live-läget (åtkomstkod)
+        ideas.setLive(e.state.mode !== 'demo');
         ui.setJobs(e.state.jobs);
         ui.setYoutube(e.state.youtube);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);

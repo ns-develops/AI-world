@@ -117,7 +117,15 @@ export interface JarvisBrief {
   estimate: { views: number; rpmLow: number; rpmHigh: number; low: number; high: number; monetizable: boolean } | null;
 }
 
+export interface IdeasResponse {
+  date: string;
+  example?: boolean;
+  ideas: { category: string; title: string; pitch: string; money: string; firstSteps: string[]; effort: string }[];
+  history: { date: string; ideas: IdeasResponse['ideas'] }[];
+}
+
 export const api = {
+  ideas: () => request<IdeasResponse>('/api/ideas', {}, 90000),
   jarvis: () => request<JarvisBrief>('/api/jarvis', { method: 'POST' }, 90000),
   async jarvisVoice(audio: Blob, history: { role: 'user' | 'jarvis'; text: string }[]) {
     const h = encodeURIComponent(JSON.stringify(history.slice(-8)).slice(0, 6000));

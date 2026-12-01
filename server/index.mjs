@@ -11,6 +11,7 @@ import { approve, createJob, deleteJob, getJob, getState, loadJobs, requestChang
 import * as youtube from './youtube.mjs';
 import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
 import * as jarvis from './jarvis.mjs';
+import * as ideas from './ideas.mjs';
 
 // Bara dessa webbadresser (t.ex. din Vercel-sida) får prata med servern från en webbläsare
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
@@ -146,6 +147,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === 'POST' && p === '/api/jarvis') return json(res, 200, await jarvis.briefing());
+    if (req.method === 'GET' && p === '/api/ideas') return json(res, 200, await ideas.getIdeas());
     if (req.method === 'POST' && p === '/api/jarvis/voice') {
       // Inspelat tal från Jarvis (max 5 MB)
       const chunks = [];
