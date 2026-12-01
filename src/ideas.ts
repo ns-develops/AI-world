@@ -58,6 +58,8 @@ export class IdeasPanel {
           <h3>${esc(i.title)}</h3>
           <p>${esc(i.pitch)}</p>
           <p class="idea-money"><b>Så tjänar den pengar:</b> ${esc(i.money)}</p>
+          ${i.scale ? `<p class="idea-money"><b>Därför kan den bli stor:</b> ${esc(i.scale)}</p>` : ''}
+          ${i.risk ? `<p class="idea-risk"><b>Största risken:</b> ${esc(i.risk)}</p>` : ''}
           ${i.firstSteps.length ? `<ol>${i.firstSteps.map((st) => `<li>${esc(st)}</li>`).join('')}</ol>` : ''}
         </article>`,
       )

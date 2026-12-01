@@ -36,14 +36,16 @@ async function generate(previousTitles) {
   if (!config.useClaude) return MOCK.slice(0, PER_DAY());
   const out = await askClaudeJson({
     system:
-      'Du är en kreativ och jordnära affärsrådgivare. Du ger en soloutvecklare i Sverige konkreta idéer på sätt att tjäna pengar. ' +
+      'Du är en kreativ och skarp affärsrådgivare. Du ger en soloutvecklare i Sverige idéer med hög inkomstpotential – inte bara lite extrapengar. ' +
+      'Använd aldrig orden "rik", "rikedom" eller "bli rik" i texterna – skriv "hög inkomst" eller "hög potential" i stället. ' +
+      'Prioritera idéer som kan växa stort: skalbara produkter, återkommande intäkter (abonnemang), plattformar, nätverkseffekter, automatisering med AI-agenter och tillgångar som ökar i värde eller kan säljas. ' +
       'Personen bygger mobilappar (iOS/SwiftUI, React Native), webbappar (React, Node.js) och AI-agenter, och har ett projekt där AI-agenter gör YouTube-videor, reklamfilmer och hemsidor. ' +
-      'Idéerna ska vara realistiska att börja med på egen hand, variera mellan kategorierna app, hemsida, ai-agent och annat, och vara nya jämfört med tidigare idéer. ' +
-      'Skriv på svenska. Hitta inte på siffror om marknader eller intäkter – beskriv hur pengarna tjänas, inte hur mycket.',
+      'Idéerna ska gå att börja med på egen hand och i liten skala, men ha en tydlig väg till något stort. Variera mellan kategorierna app, hemsida, ai-agent och annat, och ge nya idéer jämfört med tidigare. ' +
+      'Var ärlig: stora möjligheter har risker, säg kort vilken den största är. Skriv på svenska. Hitta inte på siffror om marknader eller intäkter – beskriv hur pengarna tjänas och varför det kan växa, inte exakta belopp.',
     prompt:
       `Ge ${PER_DAY()} nya idéer för idag.\n` +
       (previousTitles.length ? `Upprepa inte dessa tidigare idéer:\n${previousTitles.map((t) => `- ${t}`).join('\n')}\n` : '') +
-      'Fält per idé: category (app|hemsida|ai-agent|annat), title (kort), pitch (1–2 meningar), money (hur den tjänar pengar), firstSteps (2–3 korta steg), effort (låg|medel|hög). ' +
+      'Fält per idé: category (app|hemsida|ai-agent|annat), title (kort), pitch (1–2 meningar), money (hur den tjänar pengar), scale (varför den kan bli riktigt stor, 1 mening), risk (största risken, 1 kort mening), firstSteps (2–3 korta steg), effort (låg|medel|hög). ' +
       'Returnera { "ideas": [...] }.',
     maxTokens: 4000,
   });
@@ -54,6 +56,8 @@ async function generate(previousTitles) {
       title: String(i.title || '').slice(0, 120),
       pitch: String(i.pitch || '').slice(0, 600),
       money: String(i.money || '').slice(0, 400),
+      scale: String(i.scale || '').slice(0, 400),
+      risk: String(i.risk || '').slice(0, 300),
       firstSteps: (Array.isArray(i.firstSteps) ? i.firstSteps : []).map((x) => String(x).slice(0, 200)).slice(0, 4),
       effort: ['låg', 'medel', 'hög'].includes(i.effort) ? i.effort : 'medel',
     }))

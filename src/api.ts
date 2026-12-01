@@ -120,7 +120,7 @@ export interface JarvisBrief {
 export interface IdeasResponse {
   date: string;
   example?: boolean;
-  ideas: { category: string; title: string; pitch: string; money: string; firstSteps: string[]; effort: string }[];
+  ideas: { category: string; title: string; pitch: string; money: string; scale?: string; risk?: string; firstSteps: string[]; effort: string }[];
   history: { date: string; ideas: IdeasResponse['ideas'] }[];
 }
 

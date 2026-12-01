@@ -231,3 +231,4 @@ details { margin-top: 12px; font-size: 13px; }
 .idea-money { color: #3a3f52; }
 .ideas-history summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 6px 0; }
 .ideas-history h4 { margin: 12px 0 6px; text-transform: capitalize; font-size: 13px; }
+.idea-risk { color: #8a5a3b; font-size: 13px; }
