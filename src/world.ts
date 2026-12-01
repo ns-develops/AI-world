@@ -84,7 +84,7 @@ export class World {
   private cityLights: THREE.MeshStandardMaterial[] = [];
   private beachTip?: THREE.Mesh;
   private cccRobots: { body: THREE.Group; phase: number }[] = [];
-  private cccAnimated: { obj: THREE.Object3D; kind: 'float' | 'orbit' | 'glow' | 'bob' | 'spin' | 'rise' | 'search' | 'build' | 'fly'; base?: number; center?: THREE.Vector3 }[] = [];
+  private cccAnimated: { obj: THREE.Object3D; kind: 'float' | 'orbit' | 'glow' | 'bob' | 'spin' | 'rise' | 'search' | 'build' | 'fly' | 'pulse' | 'ringspin' | 'spark'; base?: number; center?: THREE.Vector3 }[] = [];
   private readonly sky = { day: new THREE.Color(0xbfe6ff), night: new THREE.Color(0x0b1030) };
   private readonly water = { day: new THREE.Color(0x6cc4f0), night: new THREE.Color(0x173458) };
   private readonly sunColor = { day: new THREE.Color(0xfff3dc), night: new THREE.Color(0x8fa6ff) };
@@ -323,43 +323,54 @@ export class World {
         g.add(p);
       }
 
-    // Stenen i mitten, med texten "New Ideas" inristad på framsidan
-    const stone = new THREE.Group();
-    const rockMat = mat(0x9aa0a8, { flatShading: true, roughness: 0.95 });
-    const rock = mesh(new THREE.DodecahedronGeometry(2.2, 1), rockMat, 0, 1.6, 0);
-    rock.scale.set(1.35, 0.95, 0.85);
-    stone.add(rock);
-    stone.add(mesh(new THREE.DodecahedronGeometry(0.8, 0), rockMat, 2.4, 0.4, 0.8));
-    stone.add(mesh(new THREE.DodecahedronGeometry(0.6, 0), rockMat, -2.5, 0.3, 0.5));
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 192;
-    const cx = canvas.getContext('2d')!;
-    cx.font = '700 92px Fredoka, system-ui, sans-serif';
-    cx.textAlign = 'center';
-    cx.textBaseline = 'middle';
-    cx.fillStyle = 'rgba(40,40,48,0.55)'; // skugga – ser inristat ut
-    cx.fillText('New Ideas', 258, 100);
-    cx.fillStyle = '#f7f3ea';
-    cx.fillText('New Ideas', 254, 96);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const text = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.2), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, emissive: 0xffe9a8, emissiveMap: tex, emissiveIntensity: 0.25 }));
-    text.position.set(0, 1.75, 1.6);
-    text.rotation.x = -0.12;
-    stone.add(text);
-    // en liten glödlampa av ljus som svävar ovanför – här föds idéerna
-    const bulb = mesh(new THREE.SphereGeometry(0.35, 20, 16), mat(0xfff3b0, { emissive: 0xffd45e, emissiveIntensity: 1.6 }), 0, 4.1, 0);
-    stone.add(bulb);
-    this.cccAnimated.push({ obj: bulb, kind: 'bob', base: 4.1 });
-    const bulbLight = new THREE.PointLight(0xffd45e, 6, 9);
-    bulbLight.position.set(0, 4, 0);
-    stone.add(bulbLight);
-    stone.scale.setScalar(1.3); // lite större än mittpunkterna på de andra öarna
-    g.add(stone);
-    this.ideaStone = stone;
-    const hint = this.makeLabel('Klicka på stenen för dagens idéer', 'idea-hint');
-    hint.position.set(0, 6.9, 0);
+    // I mitten: en stor gul ljuskälla – klicka på den för dagens idéer
+    const orb = new THREE.Group();
+    orb.position.set(0, 3.2, 0);
+    const core = mesh(new THREE.SphereGeometry(1.6, 32, 24), mat(0xfff1a8, { emissive: 0xffc83d, emissiveIntensity: 1.8, roughness: 0.3 }));
+    core.castShadow = false;
+    orb.add(core);
+    this.cccAnimated.push({ obj: core, kind: 'pulse' });
+    // mjuk glöd runt kärnan
+    const gc = document.createElement('canvas');
+    gc.width = gc.height = 128;
+    const gx = gc.getContext('2d')!;
+    const grad = gx.createRadialGradient(64, 64, 8, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,220,110,0.9)');
+    grad.addColorStop(0.4, 'rgba(255,200,60,0.35)');
+    grad.addColorStop(1, 'rgba(255,200,60,0)');
+    gx.fillStyle = grad;
+    gx.fillRect(0, 0, 128, 128);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.setScalar(9);
+    orb.add(glow);
+    this.cccAnimated.push({ obj: glow, kind: 'pulse', base: 9 });
+    // ringar som snurrar runt ljuset
+    for (let i = 0; i < 3; i++) {
+      const ring = mesh(new THREE.TorusGeometry(2.3 + i * 0.45, 0.05, 8, 64), mat(0xffe08a, { emissive: 0xffc83d, emissiveIntensity: 1.2, transparent: true, opacity: 0.8 - i * 0.2 }));
+      ring.castShadow = false;
+      ring.rotation.set(Math.PI / 2 + i * 0.5, i * 0.8, 0);
+      ring.userData.offset = i;
+      orb.add(ring);
+      this.cccAnimated.push({ obj: ring, kind: 'ringspin' });
+    }
+    // små gnistor som kretsar
+    for (let i = 0; i < 10; i++) {
+      const spark = mesh(new THREE.SphereGeometry(0.09, 8, 6), mat(0xffffff, { emissive: 0xffe08a, emissiveIntensity: 2 }));
+      spark.castShadow = false;
+      spark.userData.offset = i * 0.63;
+      orb.add(spark);
+      this.cccAnimated.push({ obj: spark, kind: 'spark' });
+    }
+    const orbLight = new THREE.PointLight(0xffd45e, 18, 18);
+    orb.add(orbLight);
+    g.add(orb);
+    this.cccAnimated.push({ obj: orb, kind: 'bob', base: 3.2 });
+    this.ideaStone = orb;
+    const title = this.makeLabel('New Ideas', 'world-title');
+    title.position.set(0, 7.4, 0);
+    g.add(title);
+    const hint = this.makeLabel('Klicka på ljuset för dagens idéer', 'idea-hint');
+    hint.position.set(0, 0.6, 2.6);
     g.add(hint);
 
     // Natur: träd, blommor, buskar och några stenar
@@ -707,6 +718,14 @@ export class World {
       } else if (a.kind === 'bob') {
         o.position.y = (a.base ?? 4) + Math.sin(t * 2) * 0.2;
         o.rotation.y = t;
+      } else if (a.kind === 'pulse') {
+        o.scale.setScalar((a.base ?? 1) * (1 + Math.sin(t * 2.2) * 0.06));
+      } else if (a.kind === 'ringspin') {
+        o.rotation.z = t * (0.5 + o.userData.offset * 0.25) * (o.userData.offset % 2 ? -1 : 1);
+      } else if (a.kind === 'spark') {
+        const ang = t * 0.7 + o.userData.offset * 2.4;
+        const rr = 2.6 + Math.sin(t + o.userData.offset) * 0.5;
+        o.position.set(Math.cos(ang) * rr, Math.sin(t * 1.3 + o.userData.offset * 3) * 1.6, Math.sin(ang) * rr);
       } else if (a.kind === 'spin') {
         o.rotation.y = t * 0.6;
       } else if (a.kind === 'search') {
