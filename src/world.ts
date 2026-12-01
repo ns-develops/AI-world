@@ -93,9 +93,6 @@ export class World {
   onSelect: (id: AgentId) => void = () => {};
   /** Anropas när man klickar på stenen på ön New Ideas */
   onIdeas: () => void = () => {};
-  /** Öarna utöver Animation Studio – visas bara i Live-läget (åtkomstkod), inte i demon */
-  private liveIslands: THREE.Group[] = [];
-  private live = false;
   private ideaStone?: THREE.Object3D;
 
   constructor(private container: HTMLElement) {
@@ -258,8 +255,6 @@ export class World {
     const g = new THREE.Group();
     g.position.copy(center);
     s.add(g);
-    this.liveIslands.push(g); // syns bara i Live-läget
-    g.visible = this.live;
 
     g.add(mesh(new THREE.CylinderGeometry(22, 20, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0));
     const road = new THREE.Mesh(new THREE.RingGeometry(ROAD_RADIUS - 1.1, ROAD_RADIUS + 1.1, 96), mat(0xe9dcc0));
@@ -315,8 +310,6 @@ export class World {
     const g = new THREE.Group();
     g.position.copy(center);
     s.add(g);
-    this.liveIslands.push(g); // syns bara i Live-läget
-    g.visible = this.live;
 
     g.add(mesh(new THREE.CylinderGeometry(18, 16.5, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0));
     g.add(mesh(new THREE.CylinderGeometry(19, 19, 0.6, 64), mat(0xf2dfa6), 0, -1.9, 0));
@@ -422,8 +415,6 @@ export class World {
     const g = new THREE.Group();
     g.position.copy(center);
     s.add(g);
-    this.liveIslands.push(g); // syns bara i Live-läget
-    g.visible = this.live;
 
     g.add(mesh(new THREE.CylinderGeometry(22, 20, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0));
     const road = new THREE.Mesh(new THREE.RingGeometry(ROAD_RADIUS - 1.1, ROAD_RADIUS + 1.1, 96), mat(0xe9dcc0));
@@ -770,8 +761,6 @@ export class World {
     const g = new THREE.Group();
     g.position.copy(center);
     s.add(g);
-    this.liveIslands.push(g); // syns bara i Live-läget
-    g.visible = this.live;
 
     // Sandön med en grön fläck där husen står
     g.add(mesh(new THREE.CylinderGeometry(12, 13, 2.2, 48), mat(0xf2dfa6), 0, -1.1, 0));
@@ -1088,13 +1077,6 @@ export class World {
   }
 
   // ---------- Publikt API ----------
-  /** Live-läge visar alla öar; demon visar bara Animation Studio. */
-  setLive(on: boolean) {
-    this.live = on;
-    for (const g of this.liveIslands) g.visible = on;
-    this.clampTarget();
-  }
-
   say(id: AgentId, text: string, seconds = 4.5) {
     const a = this.agents.get(id);
     if (!a) return;
@@ -1240,9 +1222,8 @@ export class World {
   /** Håller kameran inom området runt de två öarna. */
   private clampTarget() {
     const t = this.controls.target;
-    // I demon håller sig kameran vid Animation Studio
-    const x = this.live ? THREE.MathUtils.clamp(t.x, ISLAND4[0] - 10, ISLAND2[0] + 40) : THREE.MathUtils.clamp(t.x, -28, 28);
-    const z = this.live ? THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, ISLAND3[2] + 10) : THREE.MathUtils.clamp(t.z, -28, 34);
+    const x = THREE.MathUtils.clamp(t.x, ISLAND4[0] - 10, ISLAND2[0] + 40);
+    const z = THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, ISLAND3[2] + 10);
     const dx = x - t.x;
     const dz = z - t.z;
     if (dx || dz) {
@@ -1381,7 +1362,7 @@ export class World {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(p, this.camera);
-    if (this.live && this.ideaStone && this.raycaster.intersectObject(this.ideaStone, true).length) return this.onIdeas();
+    if (this.ideaStone && this.raycaster.intersectObject(this.ideaStone, true).length) return this.onIdeas();
     const hit = this.raycaster.intersectObjects([...this.agents.values()].map((a) => a.body), true)[0];
     const id = hit?.object.userData.agent as AgentId | undefined;
     if (id) this.onSelect(id);

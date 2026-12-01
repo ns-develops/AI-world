@@ -25,7 +25,6 @@ void api.connect(
         ui.setConnection(true, e.state);
         jarvis.setEnabled(e.state.mode !== 'demo'); // bara i Live-läget (åtkomstkod)
         ideas.setLive(e.state.mode !== 'demo');
-        world.setLive(e.state.mode !== 'demo'); // demon visar bara Animation Studio
         ui.setJobs(e.state.jobs);
         ui.setYoutube(e.state.youtube);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);
