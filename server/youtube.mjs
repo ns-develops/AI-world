@@ -113,7 +113,7 @@ async function accessToken() {
     const data = await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh_token });
     return data.access_token;
   } catch (err) {
-    if (/invalid_grant/.test(err.message)) {
+    if (/invalid_grant|expired or revoked|revoked/i.test(err.message)) {
       // Kopplingen har gått ut (t.ex. efter 7 dagar i Googles testläge) – du behöver ansluta igen
       await rm(tokenFile(), { force: true });
       await broadcast();

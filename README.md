@@ -73,7 +73,7 @@ src/                 three.js-världen (Vite + TypeScript)
 
 - Barnvideor markeras `selfDeclaredMadeForKids: true` (krävs enligt COPPA/YouTube).
 - AI-innehåll märks `containsSyntheticMedia: true`.
-- Uppladdning sker alltid som **privat** – du gör videon publik själv.
+- Du väljer **privat** eller **offentlig** när du godkänner ett avsnitt (privat är förvalt). Inget laddas upp utan ditt godkännande.
 - QC stoppar kända varumärken/karaktärer och olämpliga ord för barn.
 - `.env` ligger i `.gitignore` – checka aldrig in API-nycklar.
 

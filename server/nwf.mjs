@@ -17,7 +17,7 @@ const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/S
 
 // Inställningar (Railway Variables)
 const placesKey = () => process.env.GOOGLE_PLACES_API_KEY || '';
-const resendKey = () => process.env.RESEND_API_KEY || '';
+const resendKey = () => (process.env.RESEND_API_KEY || '').trim().replace(/^["']|["']$/g, '');
 const mailFrom = () => process.env.NWF_MAIL_FROM || ''; // t.ex. "Natalie <hello@creativetech.se>"
 const mailBcc = () => process.env.NWF_MAIL_BCC || '';
 const serverBase = () => (process.env.PUBLIC_URL || `http://localhost:${config.port}`).replace(/\/$/, '');
@@ -117,6 +117,8 @@ export async function state() {
     canSend: canSend(),
     siteBase: siteBase(),
     ftpReady: ftpReady(),
+    // Felsökning utan att visa nyckeln: bara om den ser rätt ut och hur lång den är
+    resendKey: resendKey() ? { looksRight: resendKey().startsWith('re_'), length: resendKey().length } : null,
     limits: { perRun: maxPerRun(), leadsPerDay: maxLeadsPerDay(), mailsPerDay: maxMailsPerDay() },
     usage: usage(),
     leads: db.leads.map(publicLead).sort((a, b) => b.createdAt - a.createdAt),

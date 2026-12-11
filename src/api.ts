@@ -157,6 +157,7 @@ export interface NwfState {
   canSend: boolean;
   siteBase: string;
   ftpReady: boolean;
+  resendKey: { looksRight: boolean; length: number } | null;
   limits: { perRun: number; leadsPerDay: number; mailsPerDay: number };
   usage: { leads: number; mails: number };
   leads: NwfLead[];

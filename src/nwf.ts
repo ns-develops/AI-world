@@ -114,7 +114,10 @@ export class NwfPanel {
       : !s.canSend
         ? '<p class="nwf-banner">Riktiga företag, men mejl skickas inte än – lägg in RESEND_API_KEY och NWF_MAIL_FROM i Railway.</p>'
         : '';
-    this.body.innerHTML = banner + (this.msg ? `<p class="nwf-msg">${esc(this.msg)}</p>` : '') + this[this.tab]();
+    const keyInfo = s.resendKey
+      ? `<p class="ideas-muted">Resend-nyckel: ${s.resendKey.looksRight ? 'börjar med re_ ✓' : '<b>börjar inte med re_ – fel värde i RESEND_API_KEY</b>'} · ${s.resendKey.length} tecken</p>`
+      : '<p class="ideas-muted">Ingen RESEND_API_KEY på servern.</p>';
+    this.body.innerHTML = banner + (this.tab === 'search' ? keyInfo : '') + (this.msg ? `<p class="nwf-msg">${esc(this.msg)}</p>` : '') + this[this.tab]();
     this.bind();
   }
 
