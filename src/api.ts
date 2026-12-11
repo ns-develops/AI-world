@@ -156,6 +156,7 @@ export interface NwfState {
   testMode: boolean;
   canSend: boolean;
   siteBase: string;
+  ftpReady: boolean;
   limits: { perRun: number; leadsPerDay: number; mailsPerDay: number };
   usage: { leads: number; mails: number };
   leads: NwfLead[];
@@ -167,6 +168,7 @@ export const api = {
   nwfSearch: (category: string, city: string, max: number) => post<{ ok: boolean; max: number }>('/api/nwf/search', { category, city, max }),
   nwfAction: (id: string, action: 'approve' | 'reject' | 'rebuild' | 'decline', body: Record<string, unknown> = {}) =>
     request<NwfLead>(`/api/nwf/leads/${id}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 120000),
+  nwfFtpTest: () => request<{ ok: boolean; url: string | null }>('/api/nwf/ftp-test', { method: 'POST' }, 60000),
   nwfPreviewUrl: (id: string) => `${BASE}/api/nwf/leads/${id}/preview${token ? `?token=${encodeURIComponent(token)}` : ''}`,
   ideas: () => request<IdeasResponse>('/api/ideas', {}, 90000),
   jarvis: () => request<JarvisBrief>('/api/jarvis', { method: 'POST' }, 90000),

@@ -152,6 +152,7 @@ const server = http.createServer(async (req, res) => {
 
     // No Website Finder
     if (req.method === 'GET' && p === '/api/nwf') return json(res, 200, await nwf.state());
+    if (req.method === 'POST' && p === '/api/nwf/ftp-test') return json(res, 200, await nwf.ftpTest());
     if (req.method === 'POST' && p === '/api/nwf/search') return json(res, 202, await nwf.search(await readBody(req)));
     const nm = p.match(/^\/api\/nwf\/leads\/([\w-]+)\/(approve|reject|rebuild|decline)$/);
     if (req.method === 'POST' && nm) {

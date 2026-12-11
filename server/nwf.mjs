@@ -7,6 +7,7 @@ import path from 'node:path';
 import { config } from './config.mjs';
 import { emit } from './bus.mjs';
 import { askClaude, askClaudeJson } from './claude.mjs';
+import { upload as ftpsUpload } from './ftps.mjs';
 
 const dir = () => path.join(config.outputDir, 'nwf');
 const dbFile = () => path.join(dir(), 'leads.json');
@@ -19,7 +20,20 @@ const placesKey = () => process.env.GOOGLE_PLACES_API_KEY || '';
 const resendKey = () => process.env.RESEND_API_KEY || '';
 const mailFrom = () => process.env.NWF_MAIL_FROM || ''; // t.ex. "Natalie <hello@creativetech.se>"
 const mailBcc = () => process.env.NWF_MAIL_BCC || '';
-const siteBase = () => (process.env.NWF_SITE_BASE || process.env.PUBLIC_URL || `http://localhost:${config.port}`).replace(/\/$/, '');
+const serverBase = () => (process.env.PUBLIC_URL || `http://localhost:${config.port}`).replace(/\/$/, '');
+// Webbhotellet (Loopia): sidorna laddas upp med FTPS och visas på t.ex. creativetech.se/foretagsnamn
+const ftp = () => ({
+  host: process.env.NWF_FTP_HOST || 'ftpcluster.loopia.se',
+  port: Number(process.env.NWF_FTP_PORT || 21),
+  user: process.env.NWF_FTP_USER || '',
+  password: process.env.NWF_FTP_PASSWORD || '',
+  baseDir: process.env.NWF_FTP_DIR || '/creativetech.se/public_html',
+});
+const ftpReady = () => Boolean(ftp().user && ftp().password && process.env.NWF_SITE_BASE);
+// NWF_SITE_BASE (t.ex. https://creativetech.se) används både med FTP-uppladdning och när domänen
+// pekar på Netlify/Vercel som hämtar sidorna härifrån (creativetech.se/x → servern /sites/x)
+const siteBase = () => (process.env.NWF_SITE_BASE || `${serverBase()}/sites`).replace(/\/$/, '');
+const siteUrl = (slug) => `${siteBase()}/${slug}`;
 const maxPerRun = () => Math.min(10, Math.max(1, Number(process.env.NWF_MAX_PER_RUN || 5)));
 const maxLeadsPerDay = () => Number(process.env.NWF_DAILY_LEADS || 20);
 const maxMailsPerDay = () => Number(process.env.NWF_DAILY_EMAILS || 20);
@@ -102,6 +116,7 @@ export async function state() {
     testMode: testMode(),
     canSend: canSend(),
     siteBase: siteBase(),
+    ftpReady: ftpReady(),
     limits: { perRun: maxPerRun(), leadsPerDay: maxLeadsPerDay(), mailsPerDay: maxMailsPerDay() },
     usage: usage(),
     leads: db.leads.map(publicLead).sort((a, b) => b.createdAt - a.createdAt),
@@ -344,12 +359,12 @@ async function buildSite(lead, feedback = '') {
   html = html.replace(/<script[\s\S]*?<\/script>/gi, '');
   await mkdir(path.dirname(siteFile(lead.slug)), { recursive: true });
   await writeFile(siteFile(lead.slug), html);
-  update(lead, { site: { builtAt: Date.now(), url: `${siteBase()}/sites/${lead.slug}` } });
+  update(lead, { site: { builtAt: Date.now(), url: siteUrl(lead.slug) } });
 }
 
 // ---------- Outreach Mailer ----------
 async function draftEmail(lead) {
-  const link = `${siteBase()}/sites/${lead.slug}`;
+  const link = siteUrl(lead.slug);
   let subject = `Ett förslag på hemsida till ${lead.name}`;
   let body =
     `Hej!\n\nJag såg att ${lead.name} inte har någon hemsida, så jag har gjort ett förslag åt er:\n${link}\n\n` +
@@ -374,7 +389,7 @@ async function draftEmail(lead) {
   update(lead, { draft: { subject, body, to: lead.email || '' } });
 }
 
-const optoutUrl = (lead) => `${siteBase()}/avregistrera/${lead.optoutToken}`;
+const optoutUrl = (lead) => `${serverBase()}/avregistrera/${lead.optoutToken}`;
 const footer = (lead) => `\n\n—\nVill du inte få fler mejl från oss? Klicka här så hör vi inte av oss igen: ${optoutUrl(lead)}`;
 
 // ---------- CEO ----------
@@ -398,6 +413,13 @@ export async function approve(id, { subject, body, to, consent } = {}) {
   await handoff('ceo', 'mailer');
   status('mailer', 'working');
   try {
+    // Hemsidan läggs upp på webbhotellet först – går det inte skickas inget mejl
+    if (ftpReady() && !lead.test) {
+      say('mailer', `Laddar upp hemsidan till ${siteUrl(lead.slug)}…`);
+      const html = await readFile(siteFile(lead.slug), 'utf8');
+      await ftpsUpload(ftp(), [{ path: `${lead.slug}/index.html`, content: html }]);
+      update(lead, { site: { ...lead.site, url: siteUrl(lead.slug), uploadedAt: Date.now() } });
+    }
     let sentVia = 'test';
     if (canSend() && !lead.test) {
       const res = await fetch('https://api.resend.com/emails', {
@@ -429,6 +451,14 @@ export async function approve(id, { subject, body, to, consent } = {}) {
     status('mailer', 'idle');
   }
   return publicLead(lead);
+}
+
+/** Testar FTP-uppgifterna genom att ladda upp en liten fil (aiworld-test/ok.txt). */
+export async function ftpTest() {
+  if (!ftp().user || !ftp().password) throw new Error('Lägg in NWF_FTP_USER och NWF_FTP_PASSWORD i Railway först');
+  await ftpsUpload(ftp(), [{ path: 'aiworld-test/ok.txt', content: `AI-World FTP-test ${new Date().toISOString()}\n` }]);
+  const base = (process.env.NWF_SITE_BASE || '').replace(/\/$/, '');
+  return { ok: true, url: base ? `${base}/aiworld-test/ok.txt` : null };
 }
 
 export async function reject(id) {
