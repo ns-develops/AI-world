@@ -130,7 +130,7 @@ export class NwfPanel {
         <button class="primary" type="submit"${busy.length ? ' disabled' : ''}>Hitta företag</button>
       </form>
       <p class="ideas-muted">Idag: ${s.usage.leads} av ${s.limits.leadsPerDay} företag · ${s.usage.mails} av ${s.limits.mailsPerDay} mejl</p>
-      <p class="ideas-muted">Hemsidorna visas på ${esc(s.siteBase)}/företagsnamn · <button type="button" class="link" data-ftp="1">Testa FTP-anslutningen</button></p>
+      <p class="ideas-muted">Hemsidorna visas på ${esc(s.siteBase)}/företagsnamn${s.ftpReady ? ' · <button type="button" class="link" data-ftp="1">Testa FTP-anslutningen</button>' : ''}</p>
       ${busy.length ? `<h3>Agenterna jobbar</h3><ul class="nwf-list">${busy.map((l) => `<li><b>${esc(l.name)}</b><span>${WORKING[l.status]}</span></li>`).join('')}</ul>` : ''}
       ${this.logs.length ? `<h3>Agenterna</h3><ul class="nwf-log">${this.logs
         .slice()
