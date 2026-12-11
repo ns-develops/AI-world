@@ -20,6 +20,16 @@ interface CccMember {
   color: number;
   css: string;
   angle: number;
+  team?: 'nwf';
+}
+
+/** Robotarna på No Website Finder kan prata och jobba när agenterna kör. */
+interface TeamRobot {
+  body: THREE.Group;
+  phase: number;
+  working?: boolean;
+  bubble?: CSS2DObject;
+  bubbleUntil?: number;
 }
 
 type Task =
@@ -83,7 +93,10 @@ export class World {
   private boat!: THREE.Group;
   private cityLights: THREE.MeshStandardMaterial[] = [];
   private beachTip?: THREE.Mesh;
-  private cccRobots: { body: THREE.Group; phase: number }[] = [];
+  private cccRobots: TeamRobot[] = [];
+  private nwfRobots = new Map<string, TeamRobot>();
+  private nwfCore?: THREE.Object3D;
+  private flights: { obj: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t0: number }[] = [];
   private cccAnimated: { obj: THREE.Object3D; kind: 'float' | 'orbit' | 'glow' | 'bob' | 'spin' | 'rise' | 'search' | 'build' | 'fly' | 'pulse' | 'ringspin' | 'spark'; base?: number; center?: THREE.Vector3 }[] = [];
   private readonly sky = { day: new THREE.Color(0xbfe6ff), night: new THREE.Color(0x0b1030) };
   private readonly water = { day: new THREE.Color(0x6cc4f0), night: new THREE.Color(0x173458) };
@@ -93,6 +106,8 @@ export class World {
   onSelect: (id: AgentId) => void = () => {};
   /** Anropas när man klickar på stenen på ön New Ideas */
   onIdeas: () => void = () => {};
+  /** Anropas när man klickar på kristallen i mitten av No Website Finder */
+  onNwf: () => void = () => {};
   private ideaStone?: THREE.Object3D;
 
   constructor(private container: HTMLElement) {
@@ -427,6 +442,10 @@ export class World {
     g.add(mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.4, 12), mat(0xd7d2c8), 0, 1.4, 0));
     const core = mesh(new THREE.DodecahedronGeometry(1.2, 0), mat(0xffffff, { emissive: 0x2ec4a6, emissiveIntensity: 0.6, flatShading: true }), 0, 3.2, 0);
     g.add(core);
+    this.nwfCore = core;
+    const coreHint = this.makeLabel('Klicka på kristallen för att starta', 'idea-hint');
+    coreHint.position.set(0, 1.2, 2.4);
+    g.add(coreHint);
     this.cccAnimated.push({ obj: core, kind: 'bob', base: 3.2 });
     const label = this.makeLabel('No Website Finder', 'world-title');
     label.position.set(0, 5.2, 0);
@@ -435,11 +454,11 @@ export class World {
     // Fem stationer: hitta företag → samla info → bygg hemsida → CEO godkänner → skicka mejl
     const step = (Math.PI * 2) / 5;
     const team: CccMember[] = [
-      { kind: 'finder', name: 'Lead Finder', role: 'Hittar företag utan hemsida', color: 0xffa94d, css: '#ffa94d', angle: Math.PI / 2 + step },
-      { kind: 'researcher', name: 'Business Researcher', role: 'Samlar info om företaget', color: 0x4f8cff, css: '#4f8cff', angle: Math.PI / 2 },
-      { kind: 'builder', name: 'Web Builder', role: 'Bygger hemsidan', color: 0x2ec4a6, css: '#2ec4a6', angle: Math.PI / 2 - step },
-      { kind: 'ceo', name: 'CEO – Du', role: 'Godkänner hemsida & mejl', color: 0xff6fb5, css: '#ff6fb5', angle: Math.PI / 2 - step * 2 },
-      { kind: 'mailer', name: 'Outreach Mailer', role: 'Mejlar företaget om hemsidan', color: 0xb07cff, css: '#b07cff', angle: Math.PI / 2 + step * 2 },
+      { kind: 'finder', team: 'nwf', name: 'Lead Finder', role: 'Hittar företag utan hemsida', color: 0xffa94d, css: '#ffa94d', angle: Math.PI / 2 + step },
+      { kind: 'researcher', team: 'nwf', name: 'Business Researcher', role: 'Samlar info om företaget', color: 0x4f8cff, css: '#4f8cff', angle: Math.PI / 2 },
+      { kind: 'builder', team: 'nwf', name: 'Web Builder', role: 'Bygger hemsidan', color: 0x2ec4a6, css: '#2ec4a6', angle: Math.PI / 2 - step },
+      { kind: 'ceo', team: 'nwf', name: 'CEO – Du', role: 'Godkänner hemsida & mejl', color: 0xff6fb5, css: '#ff6fb5', angle: Math.PI / 2 - step * 2 },
+      { kind: 'mailer', team: 'nwf', name: 'Outreach Mailer', role: 'Mejlar företaget om hemsidan', color: 0xb07cff, css: '#b07cff', angle: Math.PI / 2 + step * 2 },
     ];
     for (const m of team) this.buildCccStation(g, m);
 
@@ -651,7 +670,19 @@ export class World {
     robot.position.set(Math.cos(m.angle) * (R - 3.3), 0, Math.sin(m.angle) * (R - 3.3));
     island.add(robot);
     robot.lookAt(island.position.x + g.position.x, 0, island.position.z + g.position.z);
-    this.cccRobots.push({ body: robot, phase: Math.random() * 6 });
+    const entry: TeamRobot = { body: robot, phase: Math.random() * 6 };
+    this.cccRobots.push(entry);
+    if (m.team === 'nwf') {
+      const el = document.createElement('div');
+      el.className = 'bubble';
+      el.style.setProperty('--c', m.css);
+      const bubble = new CSS2DObject(el);
+      bubble.position.set(0, 3.6, 0);
+      bubble.visible = false;
+      robot.add(bubble);
+      entry.bubble = bubble;
+      this.nwfRobots.set(m.kind, entry);
+    }
   }
 
   /** Samma robotmodell som på huvudön, men utan koppling till agentflödet. */
@@ -699,13 +730,29 @@ export class World {
   /** Robotarna på Commercial Content Creator jobbar lugnt vid sina stationer. */
   private updateCcc(t: number) {
     for (const r of this.cccRobots) {
-      r.body.position.y = Math.abs(Math.sin(t * 3 + r.phase)) * 0.06;
+      const busy = r.working ? 2.2 : 1;
+      r.body.position.y = Math.abs(Math.sin(t * 3 * busy + r.phase)) * 0.06 * busy;
+      if (r.bubble && r.bubbleUntil && t > r.bubbleUntil) {
+        r.bubble.visible = false;
+        r.bubbleUntil = 0;
+      }
       let i = 0;
       for (const child of r.body.children) {
         if (child.name === 'arm') {
-          child.rotation.x = -0.8 + Math.sin(t * 5 + r.phase + i * Math.PI) * 0.3;
+          child.rotation.x = -0.8 + Math.sin(t * 5 * busy + r.phase + i * Math.PI) * 0.3 * busy;
           i++;
         } else if (child.name === 'eye') child.scale.y = (t + r.phase) % 3.4 < 0.12 ? 0.1 : 1;
+      }
+    }
+    // Paket som flyger mellan robotarna när de lämnar över
+    for (const f of [...this.flights]) {
+      const p = Math.min(1, (t - f.t0) / 1.2);
+      f.obj.position.lerpVectors(f.from, f.to, p);
+      f.obj.position.y += Math.sin(p * Math.PI) * 4;
+      f.obj.rotation.y = t * 4;
+      if (p >= 1) {
+        this.scene.remove(f.obj);
+        this.flights.splice(this.flights.indexOf(f), 1);
       }
     }
     for (const a of this.cccAnimated) {
@@ -1077,6 +1124,32 @@ export class World {
   }
 
   // ---------- Publikt API ----------
+  /** No Website Finder: en robot säger något */
+  nwfSay(kind: string, text: string, seconds = 4.5) {
+    const r = this.nwfRobots.get(kind);
+    if (!r?.bubble) return;
+    (r.bubble.element as HTMLDivElement).textContent = text;
+    r.bubble.visible = true;
+    r.bubbleUntil = this.clock.elapsedTime + seconds;
+  }
+  /** No Website Finder: en robot börjar eller slutar jobba */
+  nwfStatus(kind: string, status: string) {
+    const r = this.nwfRobots.get(kind);
+    if (r) r.working = status === 'working' || status === 'waiting';
+  }
+  /** No Website Finder: ett paket flyger från en robot till nästa */
+  nwfHandoff(from: string, to: string) {
+    const a = this.nwfRobots.get(from);
+    const b = this.nwfRobots.get(to);
+    if (!a || !b) return;
+    const pkg = mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), mat(0x2ec4a6, { emissive: 0x2ec4a6, emissiveIntensity: 0.7 }));
+    const from3 = a.body.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 2, 0));
+    const to3 = b.body.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 2, 0));
+    pkg.position.copy(from3);
+    this.scene.add(pkg);
+    this.flights.push({ obj: pkg, from: from3, to: to3, t0: this.clock.elapsedTime });
+  }
+
   say(id: AgentId, text: string, seconds = 4.5) {
     const a = this.agents.get(id);
     if (!a) return;
@@ -1362,6 +1435,7 @@ export class World {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(p, this.camera);
+    if (this.nwfCore && this.raycaster.intersectObject(this.nwfCore, true).length) return this.onNwf();
     if (this.ideaStone && this.raycaster.intersectObject(this.ideaStone, true).length) return this.onIdeas();
     const hit = this.raycaster.intersectObjects([...this.agents.values()].map((a) => a.body), true)[0];
     const id = hit?.object.userData.agent as AgentId | undefined;

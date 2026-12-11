@@ -3,6 +3,7 @@ import { World } from './world';
 import { UI } from './ui';
 import { Jarvis } from './jarvis';
 import { IdeasPanel } from './ideas';
+import { NwfPanel } from './nwf';
 import { api } from './api';
 import { AGENTS } from './agents';
 import type { AgentId } from './types';
@@ -12,6 +13,8 @@ const ui = new UI(document.getElementById('ui')!);
 const jarvis = new Jarvis(document.body);
 const ideas = new IdeasPanel(document.body);
 world.onIdeas = () => void ideas.show();
+const nwf = new NwfPanel(document.body);
+world.onNwf = () => void nwf.show();
 
 world.onSelect = (id: AgentId) => {
   ui.setFilter(id);
@@ -25,6 +28,7 @@ void api.connect(
         ui.setConnection(true, e.state);
         jarvis.setEnabled(e.state.mode !== 'demo'); // bara i Live-läget (åtkomstkod)
         ideas.setLive(e.state.mode !== 'demo');
+        nwf.setLive(e.state.mode !== 'demo');
         ui.setJobs(e.state.jobs);
         ui.setYoutube(e.state.youtube);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);
@@ -42,6 +46,22 @@ void api.connect(
         break;
       case 'youtube':
         ui.setYoutube(e.status);
+        break;
+      case 'nwf_lead':
+        nwf.upsert(e.lead);
+        break;
+      case 'nwf_removed':
+        nwf.remove(e.id);
+        break;
+      case 'nwf_say':
+        world.nwfSay(e.agent, e.text);
+        nwf.log(e.agent, e.text);
+        break;
+      case 'nwf_status':
+        world.nwfStatus(e.agent, e.status);
+        break;
+      case 'nwf_handoff':
+        world.nwfHandoff(e.from, e.to);
         break;
       case 'job_deleted':
         ui.removeJob(e.id);

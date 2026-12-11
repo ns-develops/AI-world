@@ -124,7 +124,50 @@ export interface IdeasResponse {
   history: { date: string; ideas: IdeasResponse['ideas'] }[];
 }
 
+export interface NwfLead {
+  id: string;
+  slug: string;
+  test?: boolean;
+  name: string;
+  category: string;
+  city: string;
+  status: 'researching' | 'building' | 'drafting' | 'awaiting' | 'publishing' | 'sent' | 'declined' | 'failed';
+  address?: string;
+  phone?: string;
+  rating?: number | null;
+  ratingCount?: number;
+  type?: string;
+  email?: string | null;
+  emailSource?: string | null;
+  companyType?: 'ab' | 'hb' | 'enskild' | 'okänd';
+  services?: string[];
+  summary?: string;
+  site?: { builtAt: number; url: string };
+  draft?: { subject: string; body: string; to: string };
+  sentAt?: number;
+  sentTo?: string;
+  sentVia?: string;
+  clickedAt?: number;
+  declinedAt?: number;
+  error?: string;
+  createdAt: number;
+}
+export interface NwfState {
+  testMode: boolean;
+  canSend: boolean;
+  siteBase: string;
+  limits: { perRun: number; leadsPerDay: number; mailsPerDay: number };
+  usage: { leads: number; mails: number };
+  leads: NwfLead[];
+  declined: { leadId: string; name: string; email: string | null; at: number; via: string }[];
+}
+
 export const api = {
+  nwfState: () => request<NwfState>('/api/nwf'),
+  nwfSearch: (category: string, city: string, max: number) => post<{ ok: boolean; max: number }>('/api/nwf/search', { category, city, max }),
+  nwfAction: (id: string, action: 'approve' | 'reject' | 'rebuild' | 'decline', body: Record<string, unknown> = {}) =>
+    request<NwfLead>(`/api/nwf/leads/${id}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 120000),
+  nwfPreviewUrl: (id: string) => `${BASE}/api/nwf/leads/${id}/preview${token ? `?token=${encodeURIComponent(token)}` : ''}`,
   ideas: () => request<IdeasResponse>('/api/ideas', {}, 90000),
   jarvis: () => request<JarvisBrief>('/api/jarvis', { method: 'POST' }, 90000),
   async jarvisVoice(audio: Blob, history: { role: 'user' | 'jarvis'; text: string }[]) {

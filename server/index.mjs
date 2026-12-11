@@ -12,6 +12,7 @@ import * as youtube from './youtube.mjs';
 import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
 import * as jarvis from './jarvis.mjs';
 import * as ideas from './ideas.mjs';
+import * as nwf from './nwf.mjs';
 
 // Bara dessa webbadresser (t.ex. din Vercel-sida) får prata med servern från en webbläsare
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
@@ -148,6 +149,25 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/jarvis') return json(res, 200, await jarvis.briefing());
     if (req.method === 'GET' && p === '/api/ideas') return json(res, 200, await ideas.getIdeas());
+
+    // No Website Finder
+    if (req.method === 'GET' && p === '/api/nwf') return json(res, 200, await nwf.state());
+    if (req.method === 'POST' && p === '/api/nwf/search') return json(res, 202, await nwf.search(await readBody(req)));
+    const nm = p.match(/^\/api\/nwf\/leads\/([\w-]+)\/(approve|reject|rebuild|decline)$/);
+    if (req.method === 'POST' && nm) {
+      const body = await readBody(req);
+      if (nm[2] === 'approve') return json(res, 200, await nwf.approve(nm[1], body));
+      if (nm[2] === 'reject') return json(res, 200, await nwf.reject(nm[1]));
+      if (nm[2] === 'rebuild') return json(res, 200, await nwf.rebuild(nm[1], body.feedback));
+      return json(res, 200, await nwf.decline(nm[1]));
+    }
+    const pm = p.match(/^\/api\/nwf\/leads\/([\w-]+)\/preview$/);
+    if (req.method === 'GET' && pm) {
+      const html = await nwf.previewSite(pm[1]);
+      if (!html) return json(res, 404, { error: 'Sidan finns inte än' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "script-src 'none'" });
+      return res.end(html);
+    }
     if (req.method === 'POST' && p === '/api/jarvis/voice') {
       // Inspelat tal från Jarvis (max 5 MB)
       const chunks = [];
@@ -227,6 +247,20 @@ const server = http.createServer(async (req, res) => {
       const download = m[2].startsWith('video.') ? { 'content-disposition': `attachment; filename="${m[1]}-${m[2]}"` } : {};
       res.writeHead(200, { 'content-type': type, 'content-length': size, ...download });
       return createReadStream(file).pipe(res);
+    }
+
+    // No Website Finder: publika sidor (ingen inloggning)
+    m = p.match(/^\/sites\/([a-z0-9-]+)\/?$/);
+    if (req.method === 'GET' && m) {
+      const html = await nwf.publicSite(m[1]);
+      if (!html) return json(res, 404, { error: 'Sidan finns inte' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "script-src 'none'" });
+      return res.end(html);
+    }
+    m = p.match(/^\/avregistrera\/([a-f0-9]{32})$/);
+    if (req.method === 'GET' && m) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(await nwf.optout(m[1]));
     }
 
     // Produktionsläge: servera den byggda three.js-världen från dist/

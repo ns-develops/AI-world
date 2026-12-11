@@ -85,4 +85,9 @@ export type ServerEvent =
   | { type: 'say'; agent: AgentId; text: string; jobId: string }
   | { type: 'handoff'; from: AgentId; to: AgentId; jobId: string; label: string }
   | { type: 'job_deleted'; id: string }
-  | { type: 'youtube'; status: YoutubeStatus };
+  | { type: 'youtube'; status: YoutubeStatus }
+  | { type: 'nwf_lead'; lead: import('./api').NwfLead }
+  | { type: 'nwf_removed'; id: string }
+  | { type: 'nwf_say'; agent: string; text: string }
+  | { type: 'nwf_status'; agent: string; status: string }
+  | { type: 'nwf_handoff'; from: string; to: string };
