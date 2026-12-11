@@ -164,7 +164,55 @@ export interface NwfState {
   declined: { leadId: string; name: string; email: string | null; at: number; via: string }[];
 }
 
+export interface PromoCampaign {
+  id: string;
+  name: string;
+  target: string;
+  targetDescription: string;
+  subject: string;
+  body: string;
+  from: string;
+  replyTo: string;
+}
+export interface PromoLead {
+  id: string;
+  test?: boolean;
+  campaignId: string;
+  campaignName: string;
+  name: string;
+  city: string;
+  address?: string;
+  website?: string;
+  email?: string | null;
+  emailSource?: string | null;
+  note?: string;
+  status: 'researching' | 'drafting' | 'awaiting' | 'sending' | 'sent' | 'declined' | 'failed';
+  draft?: { to: string; subject: string; body: string };
+  sentAt?: number;
+  sentTo?: string;
+  sentVia?: string;
+  declinedAt?: number;
+  error?: string | null;
+  createdAt: number;
+}
+export interface PromoState {
+  testMode: boolean;
+  canSend: boolean;
+  defaultFrom: string;
+  limits: { perRun: number; leadsPerDay: number; mailsPerDay: number };
+  usage: { leads: number; mails: number };
+  campaigns: PromoCampaign[];
+  leads: PromoLead[];
+  declined: { leadId: string; name: string; email: string | null; campaign?: string; at: number; via: string }[];
+}
+
 export const api = {
+  promoState: () => request<PromoState>('/api/promo'),
+  promoSearch: (campaignId: string, city: string, max: number) => post<{ ok: boolean; max: number }>('/api/promo/search', { campaignId, city, max }),
+  promoSaveCampaign: (c: Partial<PromoCampaign>) => post<PromoCampaign>('/api/promo/campaigns', c),
+  promoDeleteCampaign: (id: string) => post<{ ok: boolean }>(`/api/promo/campaigns/${id}/delete`, {}),
+  promoAction: (id: string, action: 'approve' | 'reject' | 'decline', body: Record<string, unknown> = {}) =>
+    request<PromoLead>(`/api/promo/leads/${id}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 60000),
   nwfState: () => request<NwfState>('/api/nwf'),
   nwfSearch: (category: string, city: string, max: number) => post<{ ok: boolean; max: number }>('/api/nwf/search', { category, city, max }),
   nwfAction: (id: string, action: 'approve' | 'reject' | 'rebuild' | 'decline', body: Record<string, unknown> = {}) =>

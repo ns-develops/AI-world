@@ -13,6 +13,7 @@ import { clientIp, isAuthorized, locked, unlock } from './auth.mjs';
 import * as jarvis from './jarvis.mjs';
 import * as ideas from './ideas.mjs';
 import * as nwf from './nwf.mjs';
+import * as promoter from './promoter.mjs';
 
 // Bara dessa webbadresser (t.ex. din Vercel-sida) får prata med servern från en webbläsare
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
@@ -150,6 +151,20 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/jarvis') return json(res, 200, await jarvis.briefing());
     if (req.method === 'GET' && p === '/api/ideas') return json(res, 200, await ideas.getIdeas());
 
+    // Promoter Island
+    if (req.method === 'GET' && p === '/api/promo') return json(res, 200, await promoter.state());
+    if (req.method === 'POST' && p === '/api/promo/search') return json(res, 202, await promoter.search(await readBody(req)));
+    if (req.method === 'POST' && p === '/api/promo/campaigns') return json(res, 200, await promoter.saveCampaign(await readBody(req)));
+    const pc = p.match(/^\/api\/promo\/campaigns\/([\w-]+)\/delete$/);
+    if (req.method === 'POST' && pc) return json(res, 200, await promoter.deleteCampaign(pc[1]));
+    const pl = p.match(/^\/api\/promo\/leads\/([\w-]+)\/(approve|reject|decline)$/);
+    if (req.method === 'POST' && pl) {
+      const body = await readBody(req);
+      if (pl[2] === 'approve') return json(res, 200, await promoter.approve(pl[1], body));
+      if (pl[2] === 'reject') return json(res, 200, await promoter.reject(pl[1]));
+      return json(res, 200, await promoter.decline(pl[1]));
+    }
+
     // No Website Finder
     if (req.method === 'GET' && p === '/api/nwf') return json(res, 200, await nwf.state());
     if (req.method === 'POST' && p === '/api/nwf/ftp-test') return json(res, 200, await nwf.ftpTest());
@@ -261,6 +276,7 @@ const server = http.createServer(async (req, res) => {
     m = p.match(/^\/avregistrera\/([a-f0-9]{32})$/);
     if (req.method === 'GET' && m) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      await promoter.optout(m[1]); // länken kan höra till Promoter Island
       return res.end(await nwf.optout(m[1]));
     }
 

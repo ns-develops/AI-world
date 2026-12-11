@@ -11,6 +11,7 @@ const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "Commercial Conte
 const BEACH: [number, number, number] = [-6, 0, -54]; // liten strand med skyskrapor
 const ISLAND3: [number, number, number] = [56, 0, 36]; // ön "No Website Finder"
 const ISLAND4: [number, number, number] = [-62, 0, -6]; // ön "New Ideas" – natur och en sten med idéer
+const ISLAND5: [number, number, number] = [-48, 0, 48]; // ön "Promoter Island" – kampanjer via mejl
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 interface CccMember {
@@ -20,7 +21,7 @@ interface CccMember {
   color: number;
   css: string;
   angle: number;
-  team?: 'nwf';
+  team?: 'nwf' | 'promo';
 }
 
 /** Robotarna på No Website Finder kan prata och jobba när agenterna kör. */
@@ -94,10 +95,11 @@ export class World {
   private cityLights: THREE.MeshStandardMaterial[] = [];
   private beachTip?: THREE.Mesh;
   private cccRobots: TeamRobot[] = [];
-  private nwfRobots = new Map<string, TeamRobot>();
+  private teamRobots = new Map<string, TeamRobot>(); // nyckel: "nwf:finder", "promo:mailer" …
+  private promoCore?: THREE.Object3D;
   private nwfCore?: THREE.Object3D;
   private flights: { obj: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t0: number }[] = [];
-  private cccAnimated: { obj: THREE.Object3D; kind: 'float' | 'orbit' | 'glow' | 'bob' | 'spin' | 'rise' | 'search' | 'build' | 'fly' | 'pulse' | 'ringspin' | 'spark'; base?: number; center?: THREE.Vector3 }[] = [];
+  private cccAnimated: { obj: THREE.Object3D; kind: 'float' | 'orbit' | 'glow' | 'bob' | 'spin' | 'rise' | 'search' | 'build' | 'fly' | 'pulse' | 'ringspin' | 'spark' | 'wave'; base?: number; center?: THREE.Vector3 }[] = [];
   private readonly sky = { day: new THREE.Color(0xbfe6ff), night: new THREE.Color(0x0b1030) };
   private readonly water = { day: new THREE.Color(0x6cc4f0), night: new THREE.Color(0x173458) };
   private readonly sunColor = { day: new THREE.Color(0xfff3dc), night: new THREE.Color(0x8fa6ff) };
@@ -108,6 +110,8 @@ export class World {
   onIdeas: () => void = () => {};
   /** Anropas när man klickar på kristallen i mitten av No Website Finder */
   onNwf: () => void = () => {};
+  /** Anropas när man klickar på mitten av Promoter Island */
+  onPromo: () => void = () => {};
   private ideaStone?: THREE.Object3D;
 
   constructor(private container: HTMLElement) {
@@ -227,6 +231,7 @@ export class World {
     this.buildBeach(s, new THREE.Vector3(...BEACH));
     this.buildThirdIsland(s, new THREE.Vector3(...ISLAND3));
     this.buildIdeasIsland(s, new THREE.Vector3(...ISLAND4));
+    this.buildPromoterIsland(s, new THREE.Vector3(...ISLAND5));
 
     // Moln
     const cloudMat = mat(0xffffff, { roughness: 1, transparent: true });
@@ -422,6 +427,72 @@ export class World {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.4;
       g.add(mesh(new THREE.DodecahedronGeometry(0.3 + (i % 3) * 0.15, 0), pebble, Math.cos(a) * 15.5, 0.15, Math.sin(a) * 15.5));
+    }
+  }
+
+  // ---------- Promoter Island: kampanjer via mejl (t.ex. bokningssystem för BRF) ----------
+  private buildPromoterIsland(s: THREE.Scene, center: THREE.Vector3) {
+    const g = new THREE.Group();
+    g.position.copy(center);
+    s.add(g);
+
+    g.add(mesh(new THREE.CylinderGeometry(22, 20, 2.4, 64), mat(0x9ad46b), 0, -1.2, 0));
+    const road = new THREE.Mesh(new THREE.RingGeometry(ROAD_RADIUS - 1.1, ROAD_RADIUS + 1.1, 96), mat(0xe9dcc0));
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.02;
+    road.receiveShadow = true;
+    g.add(road);
+
+    // Torget med en megafon som snurrar långsamt – klicka på den för att öppna panelen
+    g.add(mesh(new THREE.CylinderGeometry(4.2, 4.6, 0.4, 48), mat(0xfaf6ee), 0, 0.2, 0));
+    g.add(mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.4, 12), mat(0xd7d2c8), 0, 1.4, 0));
+    const horn = new THREE.Group();
+    const orange = mat(0xff8a3d, { emissive: 0xff8a3d, emissiveIntensity: 0.35 });
+    const cone = mesh(new THREE.CylinderGeometry(1.1, 0.35, 1.8, 24, 1, true), mat(0xff8a3d, { emissive: 0xff8a3d, emissiveIntensity: 0.35, side: THREE.DoubleSide }));
+    cone.rotation.z = Math.PI / 2;
+    horn.add(cone);
+    horn.add(mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.6, 16).rotateZ(Math.PI / 2), mat(0xfaf7f2), -1.15, 0, 0));
+    horn.add(mesh(new THREE.TorusGeometry(1.1, 0.08, 8, 32).rotateY(Math.PI / 2), orange, 0.9, 0, 0));
+    horn.position.set(0, 3.3, 0);
+    g.add(horn);
+    this.cccAnimated.push({ obj: horn, kind: 'bob', base: 3.3 });
+    this.promoCore = horn;
+    // ljudvågor som pulserar ut från megafonen
+    for (let i = 0; i < 3; i++) {
+      const wave = mesh(new THREE.TorusGeometry(0.9, 0.05, 6, 32, Math.PI * 0.9), mat(0xffd45e, { emissive: 0xffd45e, emissiveIntensity: 1, transparent: true }));
+      wave.castShadow = false;
+      wave.userData.offset = i * 0.5;
+      horn.add(wave);
+      this.cccAnimated.push({ obj: wave, kind: 'wave' });
+    }
+    const label = this.makeLabel('Promoter Island', 'world-title');
+    label.position.set(0, 5.6, 0);
+    g.add(label);
+    const hint = this.makeLabel('Klicka på megafonen för kampanjerna', 'idea-hint');
+    hint.position.set(0, 1.2, 2.4);
+    g.add(hint);
+
+    const step = (Math.PI * 2) / 5;
+    const team: CccMember[] = [
+      { kind: 'finder', team: 'promo', name: 'Prospect Finder', role: 'Hittar mottagare, t.ex. BRF', color: 0xffa94d, css: '#ffa94d', angle: Math.PI / 2 + step },
+      { kind: 'researcher', team: 'promo', name: 'Contact Researcher', role: 'Tar fram publicerad kontakt-e-post', color: 0x4f8cff, css: '#4f8cff', angle: Math.PI / 2 },
+      { kind: 'writer', team: 'promo', name: 'Copywriter', role: 'Fyller i kampanjens mejl', color: 0x2ec4a6, css: '#2ec4a6', angle: Math.PI / 2 - step },
+      { kind: 'ceo', team: 'promo', name: 'CEO – Du', role: 'Godkänner varje mejl', color: 0xff6fb5, css: '#ff6fb5', angle: Math.PI / 2 - step * 2 },
+      { kind: 'mailer', team: 'promo', name: 'Campaign Mailer', role: 'Skickar mejlet', color: 0xb07cff, css: '#b07cff', angle: Math.PI / 2 + step * 2 },
+    ];
+    for (const m of team) this.buildCccStation(g, m);
+
+    const trunk = mat(0x8a5a3b);
+    const leaves = [mat(0x5fb25a, { flatShading: true }), mat(0x4e9f55, { flatShading: true }), mat(0x77c26a, { flatShading: true })];
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 17.5 + Math.random() * 3.5;
+      const tree = new THREE.Group();
+      tree.add(mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.2, 6), trunk, 0, 0.6, 0));
+      tree.add(mesh(new THREE.ConeGeometry(1, 2.2, 7), leaves[i % 3], 0, 2.1, 0));
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      tree.scale.setScalar(0.7 + Math.random() * 0.6);
+      g.add(tree);
     }
   }
 
@@ -672,7 +743,7 @@ export class World {
     robot.lookAt(island.position.x + g.position.x, 0, island.position.z + g.position.z);
     const entry: TeamRobot = { body: robot, phase: Math.random() * 6 };
     this.cccRobots.push(entry);
-    if (m.team === 'nwf') {
+    if (m.team) {
       const el = document.createElement('div');
       el.className = 'bubble';
       el.style.setProperty('--c', m.css);
@@ -681,7 +752,7 @@ export class World {
       bubble.visible = false;
       robot.add(bubble);
       entry.bubble = bubble;
-      this.nwfRobots.set(m.kind, entry);
+      this.teamRobots.set(`${m.team}:${m.kind}`, entry);
     }
   }
 
@@ -767,6 +838,12 @@ export class World {
         o.rotation.y = t;
       } else if (a.kind === 'pulse') {
         o.scale.setScalar((a.base ?? 1) * (1 + Math.sin(t * 2.2) * 0.06));
+      } else if (a.kind === 'wave') {
+        const p = (t * 0.8 + o.userData.offset) % 1.5;
+        o.position.set(1.2 + p * 1.6, 0, 0);
+        o.rotation.set(0, Math.PI / 2, Math.PI * 0.55);
+        o.scale.setScalar(0.7 + p * 0.9);
+        ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = Math.max(0, 1 - p / 1.5);
       } else if (a.kind === 'ringspin') {
         o.rotation.z = t * (0.5 + o.userData.offset * 0.25) * (o.userData.offset % 2 ? -1 : 1);
       } else if (a.kind === 'spark') {
@@ -1124,30 +1201,40 @@ export class World {
   }
 
   // ---------- Publikt API ----------
-  /** No Website Finder: en robot säger något */
-  nwfSay(kind: string, text: string, seconds = 4.5) {
-    const r = this.nwfRobots.get(kind);
+  /** En robot på en ö med agentflöde (No Website Finder, Promoter Island) säger något */
+  teamSay(team: string, kind: string, text: string, seconds = 4.5) {
+    const r = this.teamRobots.get(`${team}:${kind}`);
     if (!r?.bubble) return;
     (r.bubble.element as HTMLDivElement).textContent = text;
     r.bubble.visible = true;
     r.bubbleUntil = this.clock.elapsedTime + seconds;
   }
-  /** No Website Finder: en robot börjar eller slutar jobba */
-  nwfStatus(kind: string, status: string) {
-    const r = this.nwfRobots.get(kind);
+  /** En robot börjar eller slutar jobba */
+  teamStatus(team: string, kind: string, status: string) {
+    const r = this.teamRobots.get(`${team}:${kind}`);
     if (r) r.working = status === 'working' || status === 'waiting';
   }
-  /** No Website Finder: ett paket flyger från en robot till nästa */
-  nwfHandoff(from: string, to: string) {
-    const a = this.nwfRobots.get(from);
-    const b = this.nwfRobots.get(to);
+  /** Ett paket flyger från en robot till nästa */
+  teamHandoff(team: string, from: string, to: string) {
+    const a = this.teamRobots.get(`${team}:${from}`);
+    const b = this.teamRobots.get(`${team}:${to}`);
     if (!a || !b) return;
-    const pkg = mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), mat(0x2ec4a6, { emissive: 0x2ec4a6, emissiveIntensity: 0.7 }));
+    const color = team === 'promo' ? 0xff8a3d : 0x2ec4a6;
+    const pkg = mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), mat(color, { emissive: color, emissiveIntensity: 0.7 }));
     const from3 = a.body.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 2, 0));
     const to3 = b.body.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 2, 0));
     pkg.position.copy(from3);
     this.scene.add(pkg);
     this.flights.push({ obj: pkg, from: from3, to: to3, t0: this.clock.elapsedTime });
+  }
+  nwfSay(kind: string, text: string) {
+    this.teamSay('nwf', kind, text);
+  }
+  nwfStatus(kind: string, status: string) {
+    this.teamStatus('nwf', kind, status);
+  }
+  nwfHandoff(from: string, to: string) {
+    this.teamHandoff('nwf', from, to);
   }
 
   say(id: AgentId, text: string, seconds = 4.5) {
@@ -1296,7 +1383,7 @@ export class World {
   private clampTarget() {
     const t = this.controls.target;
     const x = THREE.MathUtils.clamp(t.x, ISLAND4[0] - 10, ISLAND2[0] + 40);
-    const z = THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, ISLAND3[2] + 10);
+    const z = THREE.MathUtils.clamp(t.z, ISLAND2[2] - 40, Math.max(ISLAND3[2], ISLAND5[2]) + 10);
     const dx = x - t.x;
     const dz = z - t.z;
     if (dx || dz) {
@@ -1436,6 +1523,7 @@ export class World {
     const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(p, this.camera);
     if (this.nwfCore && this.raycaster.intersectObject(this.nwfCore, true).length) return this.onNwf();
+    if (this.promoCore && this.raycaster.intersectObject(this.promoCore, true).length) return this.onPromo();
     if (this.ideaStone && this.raycaster.intersectObject(this.ideaStone, true).length) return this.onIdeas();
     const hit = this.raycaster.intersectObjects([...this.agents.values()].map((a) => a.body), true)[0];
     const id = hit?.object.userData.agent as AgentId | undefined;

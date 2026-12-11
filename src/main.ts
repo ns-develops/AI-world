@@ -4,6 +4,7 @@ import { UI } from './ui';
 import { Jarvis } from './jarvis';
 import { IdeasPanel } from './ideas';
 import { NwfPanel } from './nwf';
+import { PromoterPanel } from './promoter';
 import { api } from './api';
 import { AGENTS } from './agents';
 import type { AgentId } from './types';
@@ -15,6 +16,8 @@ const ideas = new IdeasPanel(document.body);
 world.onIdeas = () => void ideas.show();
 const nwf = new NwfPanel(document.body);
 world.onNwf = () => void nwf.show();
+const promo = new PromoterPanel(document.body);
+world.onPromo = () => void promo.show();
 
 world.onSelect = (id: AgentId) => {
   ui.setFilter(id);
@@ -29,6 +32,7 @@ void api.connect(
         jarvis.setEnabled(e.state.mode !== 'demo'); // bara i Live-läget (åtkomstkod)
         ideas.setLive(e.state.mode !== 'demo');
         nwf.setLive(e.state.mode !== 'demo');
+        promo.setLive(e.state.mode !== 'demo');
         ui.setJobs(e.state.jobs);
         ui.setYoutube(e.state.youtube);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);
@@ -62,6 +66,22 @@ void api.connect(
         break;
       case 'nwf_handoff':
         world.nwfHandoff(e.from, e.to);
+        break;
+      case 'promo_lead':
+        promo.upsert(e.lead);
+        break;
+      case 'promo_removed':
+        promo.remove(e.id);
+        break;
+      case 'promo_say':
+        world.teamSay('promo', e.agent, e.text);
+        promo.log(e.agent, e.text);
+        break;
+      case 'promo_status':
+        world.teamStatus('promo', e.agent, e.status);
+        break;
+      case 'promo_handoff':
+        world.teamHandoff('promo', e.from, e.to);
         break;
       case 'job_deleted':
         ui.removeJob(e.id);

@@ -90,4 +90,9 @@ export type ServerEvent =
   | { type: 'nwf_removed'; id: string }
   | { type: 'nwf_say'; agent: string; text: string }
   | { type: 'nwf_status'; agent: string; status: string }
-  | { type: 'nwf_handoff'; from: string; to: string };
+  | { type: 'nwf_handoff'; from: string; to: string }
+  | { type: 'promo_lead'; lead: import('./api').PromoLead }
+  | { type: 'promo_removed'; id: string }
+  | { type: 'promo_say'; agent: string; text: string }
+  | { type: 'promo_status'; agent: string; status: string }
+  | { type: 'promo_handoff'; from: string; to: string };
