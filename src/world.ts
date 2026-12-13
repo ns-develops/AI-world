@@ -12,6 +12,8 @@ const BEACH: [number, number, number] = [-6, 0, -54]; // liten strand med skyskr
 const ISLAND3: [number, number, number] = [56, 0, 36]; // ön "No Website Finder"
 const ISLAND4: [number, number, number] = [-62, 0, -6]; // ön "New Ideas" – natur och en sten med idéer
 const ISLAND5: [number, number, number] = [-48, 0, 48]; // ön "Promoter Island" – kampanjer via mejl
+/** Riktningen från New Ideas till strandön (där bron går) */
+const BRIDGE_ANGLE = Math.atan2(BEACH[2] - ISLAND4[2], BEACH[0] - ISLAND4[0]);
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
 
 interface CccMember {
@@ -94,6 +96,7 @@ export class World {
   private boat!: THREE.Group;
   private cityLights: THREE.MeshStandardMaterial[] = [];
   private beachTip?: THREE.Mesh;
+  private courier?: { robot: THREE.Group; point: (u: number) => THREE.Vector3; landing: THREE.Vector3; door: THREE.Vector3; t0: number };
   private dolphins: { body: THREE.Group; splashes: THREE.Mesh[]; center: THREE.Vector3; phase: number; period: number }[] = [];
   private trip?: { boat: THREE.Group; robot: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; shore: THREE.Vector3; seat: THREE.Vector3; seatYaw: number; t0: number };
   private cccRobots: TeamRobot[] = [];
@@ -236,6 +239,7 @@ export class World {
     this.buildBeach(s, new THREE.Vector3(...BEACH));
     this.buildBeachTrip(s);
     this.buildDolphins(s);
+    this.buildBridge(s);
     this.buildThirdIsland(s, new THREE.Vector3(...ISLAND3));
     this.buildIdeasIsland(s, new THREE.Vector3(...ISLAND4));
     this.buildPromoterIsland(s, new THREE.Vector3(...ISLAND5));
@@ -343,7 +347,8 @@ export class World {
 
     // Stigar av stenplattor in mot stenen
     const slab = mat(0xd9d4c7);
-    for (const a of [Math.PI / 2, Math.PI / 2 + 2.1, Math.PI / 2 - 2.1])
+    const PATHS = [Math.PI / 2, Math.PI / 2 + 2.1, BRIDGE_ANGLE]; // den tredje stigen leder till bron
+    for (const a of PATHS)
       for (let i = 0; i < 6; i++) {
         const r = 4.5 + i * 1.6;
         const p = mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.12, 10), slab, Math.cos(a) * r + Math.sin(i) * 0.2, 0.06, Math.sin(a) * r);
@@ -408,7 +413,7 @@ export class World {
       const a = Math.random() * Math.PI * 2;
       const r = 7 + Math.random() * 9.5;
       // håll stigarna fria
-      if ([Math.PI / 2, Math.PI / 2 + 2.1, Math.PI / 2 - 2.1].some((p) => Math.abs(Math.atan2(Math.sin(a - p), Math.cos(a - p))) < 0.22)) continue;
+      if (PATHS.some((p) => Math.abs(Math.atan2(Math.sin(a - p), Math.cos(a - p))) < 0.22)) continue;
       const tree = new THREE.Group();
       if (i % 3 === 0) {
         tree.add(mesh(new THREE.CylinderGeometry(0.2, 0.28, 1.4, 6), trunk, 0, 0.7, 0));
@@ -887,10 +892,103 @@ export class World {
     }
   }
 
-  // ---------- Delfiner som hoppar mellan New Ideas och strandön ----------
-  private buildDolphins(s: THREE.Scene) {
+  // ---------- Bro mellan New Ideas och strandön, med en robot som bär paket ----------
+  private buildBridge(s: THREE.Scene) {
     const a = new THREE.Vector3(...ISLAND4);
     const b = new THREE.Vector3(...BEACH);
+    const dir = b.clone().sub(a).setY(0).normalize();
+    const start = a.clone().addScaledVector(dir, 17); // på gräset vid New Ideas
+    const end = b.clone().addScaledVector(dir, -12); // vid strandkanten
+    const len = start.distanceTo(end);
+    const ARCH = 0; // rak bro
+    const point = (u: number) => {
+      const p = start.clone().lerp(end, u);
+      p.y = 0.14 + Math.sin(Math.PI * u) * ARCH;
+      return p;
+    };
+    const yaw = Math.atan2(dir.x, dir.z);
+    const wood = mat(0xb07a4f);
+    const wood2 = mat(0xbd8758);
+    const dark = mat(0x7a5235);
+    const segs = Math.ceil(len / 0.7);
+    for (let i = 0; i < segs; i++) {
+      const u = (i + 0.5) / segs;
+      const p = point(u);
+      const slope = Math.atan2(Math.cos(Math.PI * u) * Math.PI * ARCH, len);
+      const plank = mesh(new THREE.BoxGeometry(2.2, 0.12, 0.6), i % 2 ? wood : wood2, p.x, p.y - 0.06, p.z);
+      plank.rotation.order = 'YXZ';
+      plank.rotation.set(-slope, yaw, 0);
+      s.add(plank);
+      // räcke
+      if (i % 3 === 0)
+        for (const side of [-1, 1]) {
+          const off = new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(side * 1.05);
+          s.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), dark, p.x + off.x, p.y + 0.45, p.z + off.z));
+        }
+    }
+    // räckets överliggare och pelare ner i vattnet
+    for (const side of [-1, 1]) {
+      const off = new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(side * 1.05);
+      const pts = Array.from({ length: 21 }, (_, i) => point(i / 20).add(off).add(new THREE.Vector3(0, 0.9, 0)));
+      const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.05, 6), dark);
+      rail.castShadow = true;
+      s.add(rail);
+    }
+    for (let i = 1; i < 7; i++) {
+      const p = point(i / 7);
+      s.add(mesh(new THREE.CylinderGeometry(0.22, 0.26, p.y + 1.4, 8), dark, p.x, (p.y - 1.4) / 2, p.z));
+    }
+
+    // Kuriren: robot med ett paket
+    const robot = this.makeRobot(0x2ec4a6);
+    const pkg = mesh(new THREE.BoxGeometry(0.7, 0.55, 0.55), mat(0xc79a6a), 0, 1.25, 0.6);
+    robot.add(pkg);
+    robot.add(mesh(new THREE.BoxGeometry(0.72, 0.08, 0.57), mat(0xff6fb5), 0, 1.25, 0.6)); // band runt paketet
+    robot.scale.setScalar(0.8);
+    s.add(robot);
+    const landing = b.clone().add(new THREE.Vector3(-dir.x * 10.5, 0, -dir.z * 10.5));
+    const door = b.clone().add(new THREE.Vector3(-6, 0, 0.2));
+    this.courier = { robot, point, landing, door, t0: -1 };
+  }
+
+  /** Roboten går över bron, fram till skyskrapan och in genom dörren – sedan börjar den om med ett nytt paket. */
+  private updateCourier(t: number) {
+    const c = this.courier;
+    if (!c) return;
+    if (c.t0 < 0) c.t0 = t;
+    const BRIDGE = 20;
+    const BEACH_WALK = 4;
+    const INSIDE = 3;
+    const e = (t - c.t0) % (BRIDGE + BEACH_WALK + INSIDE);
+    const r = c.robot;
+    let pos: THREE.Vector3;
+    let ahead: THREE.Vector3;
+    if (e < BRIDGE) {
+      const u = e / BRIDGE;
+      pos = c.point(u);
+      ahead = c.point(Math.min(1, u + 0.01));
+      if (u > 0.99) ahead = c.landing;
+      r.visible = true;
+    } else if (e < BRIDGE + BEACH_WALK) {
+      const w = (e - BRIDGE) / BEACH_WALK;
+      const from = c.point(1);
+      const p1 = from.clone().lerp(c.landing, Math.min(1, w / 0.3));
+      pos = w < 0.3 ? p1 : c.landing.clone().lerp(c.door, (w - 0.3) / 0.7);
+      ahead = w < 0.3 ? c.landing : c.door;
+      pos.y = w < 0.3 ? from.y * (1 - w / 0.3) : 0;
+      r.visible = true;
+    } else {
+      r.visible = false; // inne i skyskrapan
+      return;
+    }
+    r.position.set(pos.x, pos.y + Math.abs(Math.sin(t * 8)) * 0.06, pos.z);
+    r.rotation.y = Math.atan2(ahead.x - pos.x, ahead.z - pos.z);
+    // armarna håller paketet
+    for (const ch of r.children) if (ch.name === 'arm') ch.rotation.x = -1.25 + Math.sin(t * 8) * 0.05;
+  }
+
+  // ---------- Delfiner som hoppar mellan New Ideas och strandön ----------
+  private buildDolphins(s: THREE.Scene) {
     const skin = mat(0x6f8fae, { roughness: 0.35, metalness: 0.1 });
     const belly = mat(0xdfe8f0, { roughness: 0.4 });
     const splashMat = () => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
@@ -926,7 +1024,9 @@ export class World {
         s.add(ring);
         return ring;
       });
-      const center = a.clone().lerp(b, 0.3 + i * 0.13).add(new THREE.Vector3((i % 2 ? 1 : -1) * 4, 0, (i - 1.5) * 3));
+      // närmare Animation Studio, på huvudöns sida om bron
+      const spots: [number, number][] = [[-36, -10], [-32, -18], [-28, -26], [-24, -31]];
+      const center = new THREE.Vector3(spots[i][0], 0, spots[i][1]);
       this.dolphins.push({ body: d, splashes, center, phase: i * 1.7, period: 5 + i * 0.9 });
     }
   }
@@ -1100,7 +1200,7 @@ export class World {
       // x, z, bredd, höjd, färg
       [-3.5, -4, 2.6, 14, 0x9fb8d8],
       [0, -5, 2.2, 18, 0x7f9cc2],
-      [-6, -1.5, 2.2, 10, 0xc9d3e3],
+      [-6, -1.5, 2.2, 10, 0xc9d3e3], // tornet närmast bron – roboten med paketet går in här
       [2.5, -2.2, 2, 11, 0xa7c4d9],
       [-1.5, -1, 1.8, 7.5, 0xdfe6f0],
       [-4.5, -6.5, 2, 9, 0xb6c6dc],
@@ -1117,6 +1217,9 @@ export class World {
       this.towers.push(tower); // klicka på ett torn för att se kontoret inuti
       g.add(mesh(new THREE.BoxGeometry(w * 0.6, 0.6, w * 0.6), mat(0x5a6478), x, h + 0.3, z)); // tak
     }
+    // dörr på tornet närmast bron
+    g.add(mesh(new THREE.BoxGeometry(0.8, 1.1, 0.06), mat(0x2d3142), -6, 0.55, -0.37));
+    g.add(mesh(new THREE.BoxGeometry(1.0, 0.08, 0.3), mat(0x5a6478), -6, 1.15, -0.3));
     // antenn med blinkande lampa på det högsta huset
     g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), mat(0x5a6478), 0, 19.8, -5));
     const tip = mesh(new THREE.SphereGeometry(0.18, 10, 10), mat(0xff4d5e, { emissive: 0xff4d5e, emissiveIntensity: 1.5 }), 0, 21, -5);
@@ -1501,6 +1604,7 @@ export class World {
     this.updateCcc(t);
     this.updateBeachTrip(t);
     this.updateDolphins(t);
+    this.updateCourier(t);
 
     for (const [id, st] of this.stations) {
       const working = this.agents.get(id)!.status !== 'idle';
