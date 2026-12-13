@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.mjs';
 import { emit } from './bus.mjs';
+import { toHtml } from './mailhtml.mjs';
 import { askClaudeJson } from './claude.mjs';
 
 const dir = () => path.join(config.outputDir, 'promoter');
@@ -328,6 +329,7 @@ export async function approve(id, { subject, body, to } = {}) {
           ...(mailBcc() ? { bcc: [mailBcc()] } : {}),
           subject: draft.subject,
           text: draft.body + footer(lead),
+          html: toHtml(draft.body, optoutUrl(lead)),
           headers: { 'List-Unsubscribe': `<${optoutUrl(lead)}>` },
         }),
       });

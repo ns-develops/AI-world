@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.mjs';
 import { emit } from './bus.mjs';
+import { toHtml } from './mailhtml.mjs';
 import { askClaude, askClaudeJson } from './claude.mjs';
 import { upload as ftpsUpload } from './ftps.mjs';
 
@@ -436,6 +437,7 @@ export async function approve(id, { subject, body, to, consent } = {}) {
           ...(mailBcc() ? { bcc: [mailBcc()] } : {}),
           subject: draft.subject,
           text: draft.body + footer(lead),
+          html: toHtml(draft.body, optoutUrl(lead)),
           headers: { 'List-Unsubscribe': `<${optoutUrl(lead)}>` },
         }),
       });
