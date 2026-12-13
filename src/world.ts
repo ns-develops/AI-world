@@ -114,6 +114,9 @@ export class World {
   onNwf: () => void = () => {};
   /** Anropas när man klickar på mitten av Promoter Island */
   onPromo: () => void = () => {};
+  /** Anropas när man klickar på en skyskrapa på strandön */
+  onTower: () => void = () => {};
+  private towers: THREE.Mesh[] = [];
   private ideaStone?: THREE.Object3D;
 
   constructor(private container: HTMLElement) {
@@ -1109,7 +1112,9 @@ export class World {
       tex.needsUpdate = true;
       const m = mat(color, { roughness: 0.35, metalness: 0.3, emissive: 0xffd27a, emissiveMap: tex, emissiveIntensity: 0.15 });
       this.cityLights.push(m);
-      g.add(mesh(new THREE.BoxGeometry(w, h, w), m, x, h / 2, z));
+      const tower = mesh(new THREE.BoxGeometry(w, h, w), m, x, h / 2, z);
+      g.add(tower);
+      this.towers.push(tower); // klicka på ett torn för att se kontoret inuti
       g.add(mesh(new THREE.BoxGeometry(w * 0.6, 0.6, w * 0.6), mat(0x5a6478), x, h + 0.3, z)); // tak
     }
     // antenn med blinkande lampa på det högsta huset
@@ -1714,6 +1719,7 @@ export class World {
     this.raycaster.setFromCamera(p, this.camera);
     if (this.nwfCore && this.raycaster.intersectObject(this.nwfCore, true).length) return this.onNwf();
     if (this.promoCore && this.raycaster.intersectObject(this.promoCore, true).length) return this.onPromo();
+    if (this.towers.length && this.raycaster.intersectObjects(this.towers, false).length) return this.onTower();
     if (this.ideaStone && this.raycaster.intersectObject(this.ideaStone, true).length) return this.onIdeas();
     const hit = this.raycaster.intersectObjects([...this.agents.values()].map((a) => a.body), true)[0];
     const id = hit?.object.userData.agent as AgentId | undefined;

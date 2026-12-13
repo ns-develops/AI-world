@@ -5,6 +5,7 @@ import { Jarvis } from './jarvis';
 import { IdeasPanel } from './ideas';
 import { NwfPanel } from './nwf';
 import { PromoterPanel } from './promoter';
+import { OfficeView } from './office';
 import { api } from './api';
 import { AGENTS } from './agents';
 import type { AgentId } from './types';
@@ -18,6 +19,8 @@ const nwf = new NwfPanel(document.body);
 world.onNwf = () => void nwf.show();
 const promo = new PromoterPanel(document.body);
 world.onPromo = () => void promo.show();
+const office = new OfficeView(document.body);
+world.onTower = () => office.show();
 
 world.onSelect = (id: AgentId) => {
   ui.setFilter(id);
