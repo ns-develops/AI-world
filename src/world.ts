@@ -1024,8 +1024,8 @@ export class World {
         s.add(ring);
         return ring;
       });
-      // närmare Animation Studio, på huvudöns sida om bron
-      const spots: [number, number][] = [[-36, -10], [-32, -18], [-28, -26], [-24, -31]];
+      // i vattnet mellan Animation Studio och Commercial Content Creator
+      const spots: [number, number][] = [[28, -17.5], [31, -24], [38, -24], [41, -31]];
       const center = new THREE.Vector3(spots[i][0], 0, spots[i][1]);
       this.dolphins.push({ body: d, splashes, center, phase: i * 1.7, period: 5 + i * 0.9 });
     }
