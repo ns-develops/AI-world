@@ -170,6 +170,27 @@ export class World {
 
     window.addEventListener('resize', () => this.resize());
     this.renderer.domElement.addEventListener('click', (e) => this.pick(e));
+    // text när man hovrar över skyskraporna
+    const tip = document.createElement('div');
+    tip.className = 'tower-tip';
+    tip.textContent = 'Tryck på skyskraporna';
+    document.body.appendChild(tip);
+    const hideTip = () => {
+      tip.style.display = 'none';
+      this.renderer.domElement.style.cursor = '';
+    };
+    this.renderer.domElement.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || e.buttons || !this.towers.length) return hideTip();
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      this.raycaster.setFromCamera(p, this.camera);
+      if (!this.raycaster.intersectObjects(this.towers, false).length) return hideTip();
+      tip.style.display = 'block';
+      tip.style.left = `${e.clientX + 14}px`;
+      tip.style.top = `${e.clientY + 16}px`;
+      this.renderer.domElement.style.cursor = 'pointer';
+    });
+    this.renderer.domElement.addEventListener('pointerleave', hideTip);
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
