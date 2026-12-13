@@ -518,7 +518,7 @@ export class World {
     coreHint.position.set(0, 1.2, 2.4);
     g.add(coreHint);
     this.cccAnimated.push({ obj: core, kind: 'bob', base: 3.2 });
-    const label = this.makeLabel('No Website Finder', 'world-title');
+    const label = this.makeLabel('Website Promoter', 'world-title');
     label.position.set(0, 5.2, 0);
     g.add(label);
 
