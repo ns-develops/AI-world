@@ -380,7 +380,7 @@ function markDeclined(lead, via) {
   say('mailer', `${lead.name} har tackat nej – de kontaktas aldrig igen.`);
 }
 
-/** Avregistreringslänken (delas med No Website Finder). Returnerar true om länken hörde till Promoter Island. */
+/** Avregistreringslänken (delas med Website Promoter). Returnerar true om länken hörde till Promoter Island. */
 export async function optout(token) {
   await load();
   const lead = db.leads.find((l) => l.optoutToken === token);

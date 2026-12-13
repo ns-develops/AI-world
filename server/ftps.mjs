@@ -1,5 +1,5 @@
 // Liten FTPS-klient (FTP med krypterad TLS, "explicit FTP over TLS") utan beroenden.
-// Används för att ladda upp hemsidorna från No Website Finder till webbhotellet (t.ex. Loopia).
+// Används för att ladda upp hemsidorna från Website Promoter till webbhotellet (t.ex. Loopia).
 import net from 'node:net';
 import tls from 'node:tls';
 

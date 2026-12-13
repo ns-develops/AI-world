@@ -10,10 +10,10 @@ const rpm = () => ({ low: Number(process.env.JARVIS_RPM_LOW || 0.02), high: Numb
 
 // Den andra ön har inga agenter än – Jarvis säger det tills det finns statistik därifrån
 const CCC_LINE = 'I have no statistics for the Commercial Content Creator team yet.';
-const NWF_LINE = 'I have no information about the No Website Finder team yet.';
+const NWF_LINE = 'I have no information about the Website Promoter team yet.';
 const withCcc = (text) => {
   let out = /Commercial Content Creator/i.test(text) ? text : `${text} ${CCC_LINE}`;
-  if (!/No Website Finder/i.test(out)) out = `${out} ${NWF_LINE}`;
+  if (!/Website Promoter/i.test(out)) out = `${out} ${NWF_LINE}`;
   return out;
 };
 // Sista meningen i varje genomgång
@@ -196,7 +196,7 @@ export async function ask(question, history = []) {
           videos: stats.videos.slice(0, 50).map(({ title, views, likes, comments, privacy, publishedAt }) => ({ title, views, likes, comments, privacy, publishedAt })),
           revenueEstimateUsd: { low: Number(est.low.toFixed(2)), high: Number(est.high.toFixed(2)), rpmLow: est.rpmLow, rpmHigh: est.rpmHigh, channelMonetized: est.monetizable },
           commercialContentCreatorTeam: 'no statistics yet',
-          noWebsiteFinderTeam: 'no information yet',
+          websitePromoterTeam: 'no information yet',
         }
       : { youtube: 'not connected – ask the user to connect YouTube at the top right' };
     const convo = history

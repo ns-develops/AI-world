@@ -233,7 +233,7 @@ details { margin-top: 12px; font-size: 13px; }
 .ideas-history h4 { margin: 12px 0 6px; text-transform: capitalize; font-size: 13px; }
 .idea-risk { color: #8a5a3b; font-size: 13px; }
 
-/* No Website Finder-panelen */
+/* Website Promoter-panelen */
 .nwf-card { width: min(760px, 100%); border-top-color: #2ec4a6; }
 .nwf-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 14px; }
 .nwf-tabs button { border: 0; background: #eef1f7; border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13px; cursor: pointer; }

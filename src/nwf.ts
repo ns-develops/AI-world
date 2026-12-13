@@ -1,4 +1,4 @@
-// Panelen för ön No Website Finder: starta en sökning, granska företagen som CEO och se vad som skickats.
+// Panelen för ön Website Promoter: starta en sökning, granska företagen som CEO och se vad som skickats.
 import { api, type NwfLead, type NwfState } from './api';
 
 type Tab = 'search' | 'review' | 'sent' | 'declined';
@@ -26,7 +26,7 @@ export class NwfPanel {
     this.el.innerHTML = `
       <div class="ideas-card nwf-card">
         <button type="button" class="ideas-close" aria-label="Stäng">✕</button>
-        <h2>No Website Finder</h2>
+        <h2>Website Promoter</h2>
         <div class="nwf-tabs"></div>
         <div class="nwf-body"></div>
       </div>`;

@@ -9,7 +9,7 @@ const ROAD_RADIUS = 10.5;
 const WALK_TIME = 2.2;
 const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "Commercial Content Creator"
 const BEACH: [number, number, number] = [-6, 0, -54]; // liten strand med skyskrapor
-const ISLAND3: [number, number, number] = [56, 0, 36]; // ön "No Website Finder"
+const ISLAND3: [number, number, number] = [56, 0, 36]; // ön "Website Promoter"
 const ISLAND4: [number, number, number] = [-62, 0, -6]; // ön "New Ideas" – natur och en sten med idéer
 const ISLAND5: [number, number, number] = [-48, 0, 48]; // ön "Promoter Island" – kampanjer via mejl
 /** Riktningen från New Ideas till strandön (där bron går) */
@@ -26,7 +26,7 @@ interface CccMember {
   team?: 'nwf' | 'promo';
 }
 
-/** Robotarna på No Website Finder kan prata och jobba när agenterna kör. */
+/** Robotarna på Website Promoter kan prata och jobba när agenterna kör. */
 interface TeamRobot {
   body: THREE.Group;
   phase: number;
@@ -113,7 +113,7 @@ export class World {
   onSelect: (id: AgentId) => void = () => {};
   /** Anropas när man klickar på stenen på ön New Ideas */
   onIdeas: () => void = () => {};
-  /** Anropas när man klickar på kristallen i mitten av No Website Finder */
+  /** Anropas när man klickar på kristallen i mitten av Website Promoter */
   onNwf: () => void = () => {};
   /** Anropas när man klickar på mitten av Promoter Island */
   onPromo: () => void = () => {};
@@ -508,7 +508,7 @@ export class World {
     }
   }
 
-  // ---------- Ön "No Website Finder": hittar företag utan hemsida, bygger en och mejlar dem ----------
+  // ---------- Ön "Website Promoter": hittar företag utan hemsida, bygger en och mejlar dem ----------
   private buildThirdIsland(s: THREE.Scene, center: THREE.Vector3) {
     const g = new THREE.Group();
     g.position.copy(center);
@@ -1497,7 +1497,7 @@ export class World {
   }
 
   // ---------- Publikt API ----------
-  /** En robot på en ö med agentflöde (No Website Finder, Promoter Island) säger något */
+  /** En robot på en ö med agentflöde (Website Promoter, Promoter Island) säger något */
   teamSay(team: string, kind: string, text: string, seconds = 4.5) {
     const r = this.teamRobots.get(`${team}:${kind}`);
     if (!r?.bubble) return;

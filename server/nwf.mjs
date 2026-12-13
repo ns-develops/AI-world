@@ -1,4 +1,4 @@
-// No Website Finder: hittar företag utan hemsida, samlar info, bygger en hemsida och skriver ett mejl.
+// Website Promoter: hittar företag utan hemsida, samlar info, bygger en hemsida och skriver ett mejl.
 // Inget publiceras eller skickas förrän du (CEO) har godkänt. Utan nycklar körs allt i testläge
 // med påhittade företag – då skickas inga mejl.
 import { randomBytes } from 'node:crypto';
