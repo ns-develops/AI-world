@@ -94,6 +94,7 @@ export class World {
   private boat!: THREE.Group;
   private cityLights: THREE.MeshStandardMaterial[] = [];
   private beachTip?: THREE.Mesh;
+  private trip?: { boat: THREE.Group; robot: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; shore: THREE.Vector3; seat: THREE.Vector3; seatYaw: number; t0: number };
   private cccRobots: TeamRobot[] = [];
   private teamRobots = new Map<string, TeamRobot>(); // nyckel: "nwf:finder", "promo:mailer" …
   private promoCore?: THREE.Object3D;
@@ -229,6 +230,7 @@ export class World {
     this.buildDock(s);
     this.buildSecondIsland(s, new THREE.Vector3(...ISLAND2));
     this.buildBeach(s, new THREE.Vector3(...BEACH));
+    this.buildBeachTrip(s);
     this.buildThirdIsland(s, new THREE.Vector3(...ISLAND3));
     this.buildIdeasIsland(s, new THREE.Vector3(...ISLAND4));
     this.buildPromoterIsland(s, new THREE.Vector3(...ISLAND5));
@@ -880,6 +882,112 @@ export class World {
     }
   }
 
+  // ---------- En robot från Commercial Content Creator åker båt till stranden och solar ----------
+  private buildBeachTrip(s: THREE.Scene) {
+    const c2 = new THREE.Vector3(...ISLAND2);
+    const beach = new THREE.Vector3(...BEACH);
+    const dir = beach.clone().sub(c2).setY(0).normalize();
+    const from = c2.clone().addScaledVector(dir, 23.5); // vid kanten av Commercial Content Creator
+    const to = beach.clone().addScaledVector(dir, -14.2); // vid strandkanten
+    const shore = beach.clone().addScaledVector(dir, -11.5);
+
+    // Solplats: solstol, parasoll och ett litet bord med en drink
+    const spot = new THREE.Group();
+    const seatLocal = new THREE.Vector3(7.4, 0, 1.2);
+    spot.position.copy(beach).add(seatLocal);
+    const seatYaw = Math.atan2(-dir.x, -dir.z); // fotändan mot vattnet och båten
+    spot.rotation.y = seatYaw;
+    s.add(spot);
+    const white = mat(0xffffff);
+    const stripe = mat(0x4f8cff);
+    spot.add(mesh(new THREE.BoxGeometry(0.9, 0.12, 2.1), white, 0, 0.35, 0)); // liggdel
+    const back = mesh(new THREE.BoxGeometry(0.9, 0.1, 0.9), stripe, 0, 0.7, -1.15);
+    back.rotation.x = -0.9;
+    spot.add(back);
+    for (const [x, z] of [[-0.38, -0.9], [0.38, -0.9], [-0.38, 0.9], [0.38, 0.9]]) spot.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.35, 6), mat(0xc0c4cc), x, 0.17, z));
+    spot.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 8), white, -1, 1.3, -0.4));
+    const shade = mesh(new THREE.ConeGeometry(1.7, 0.6, 12), mat(0xff6fb5), -1, 2.75, -0.4);
+    spot.add(shade);
+    spot.add(mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 16), mat(0xc79a6a), 1, 0.55, -0.6)); // bord
+    spot.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6), mat(0xa07850), 1, 0.27, -0.6));
+    const glass = mesh(new THREE.CylinderGeometry(0.1, 0.07, 0.28, 12), mat(0xffa94d, { transparent: true, opacity: 0.85 }), 1, 0.72, -0.6);
+    spot.add(glass);
+    spot.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.32, 6), mat(0xff4d6d), 1.04, 0.86, -0.6).rotateZ(0.3)); // sugrör
+    spot.add(mesh(new THREE.TorusGeometry(0.06, 0.02, 6, 12), mat(0xffd43b), 0.92, 0.84, -0.6)); // citronskiva
+    spot.updateMatrixWorld(true);
+    const seat = spot.localToWorld(new THREE.Vector3(0, 0.42, 0.95)); // fötterna vid fotändan, huvudet mot ryggstödet
+
+    // Båten
+    const boat = new THREE.Group();
+    boat.add(mesh(new THREE.BoxGeometry(1.6, 0.6, 3.2), white, 0, -0.9, 0));
+    const bow = mesh(new THREE.ConeGeometry(0.8, 1.2, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), white, 0, -0.9, 2.2);
+    bow.scale.set(1, 0.42, 1);
+    boat.add(bow); // fören
+    boat.add(mesh(new THREE.BoxGeometry(1.0, 0.5, 0.9), mat(0xfaf7f2), 0, -0.35, -0.9)); // hytt
+    boat.add(mesh(new THREE.BoxGeometry(1.62, 0.12, 3.22), mat(0xff8a3d), 0, -0.62, 0));
+    boat.add(mesh(new THREE.BoxGeometry(1.3, 0.06, 2.8), mat(0xc79a6a), 0, -0.58, 0)); // däck
+    const flag = mesh(new THREE.PlaneGeometry(0.5, 0.32), mat(0xff6fb5, { side: THREE.DoubleSide }), 0.25, 0.75, -1.2);
+    boat.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 6), mat(0x7a5235), 0, 0.15, -1.2));
+    boat.add(flag);
+    boat.position.copy(from);
+    boat.lookAt(to.x, 0, to.z);
+    s.add(boat);
+
+    // Roboten (med solglasögon)
+    const robot = this.makeRobot(0xffa94d);
+    robot.rotation.order = 'YXZ';
+    const shades = mat(0x111111, { roughness: 0.2, metalness: 0.4 });
+    for (const x of [-0.19, 0.19]) robot.add(mesh(new THREE.BoxGeometry(0.28, 0.16, 0.04), shades, x, 2.1, 0.43));
+    robot.add(mesh(new THREE.BoxGeometry(0.12, 0.04, 0.04), shades, 0, 2.12, 0.43));
+    robot.scale.setScalar(0.8);
+    s.add(robot);
+
+    this.trip = { boat, robot, from, to, shore, seat, seatYaw, t0: -1 };
+  }
+
+  /** Väntar en stund, åker över till stranden, går iland och lägger sig i solstolen (och stannar där). */
+  private updateBeachTrip(t: number) {
+    const tr = this.trip;
+    if (!tr) return;
+    if (tr.t0 < 0) tr.t0 = t;
+    const e = t - tr.t0;
+    const WAIT = 6;
+    const SAIL = 16;
+    const WALK = 3.5;
+    const sailP = THREE.MathUtils.clamp((e - WAIT) / SAIL, 0, 1);
+    const ease = sailP * sailP * (3 - 2 * sailP);
+    tr.boat.position.lerpVectors(tr.from, tr.to, ease);
+    tr.boat.position.y = Math.sin(t * 1.3) * 0.08;
+    tr.boat.rotation.z = Math.sin(t * 1.1) * 0.04;
+
+    if (e < WAIT + SAIL) {
+      // står på däck
+      const onDeck = tr.boat.localToWorld(new THREE.Vector3(0, -0.55, 0.6));
+      tr.robot.position.copy(onDeck);
+      tr.robot.rotation.set(0, tr.boat.rotation.y, 0);
+      return;
+    }
+    const w = (e - WAIT - SAIL) / WALK;
+    if (w < 1) {
+      // går iland och fram till solstolen
+      const a = tr.boat.localToWorld(new THREE.Vector3(0, -0.55, 0.6));
+      const p = w < 0.4 ? a.clone().lerp(tr.shore, w / 0.4) : tr.shore.clone().lerp(new THREE.Vector3(tr.seat.x, 0, tr.seat.z), (w - 0.4) / 0.6);
+      const target = w < 0.4 ? tr.shore : tr.seat;
+      tr.robot.position.set(p.x, Math.abs(Math.sin(t * 9)) * 0.08, p.z);
+      tr.robot.rotation.set(0, Math.atan2(target.x - p.x, target.z - p.z), 0);
+      for (const c of tr.robot.children) if (c.name === 'arm') c.rotation.x = Math.sin(t * 9 + (c.position.x > 0 ? 0 : Math.PI)) * 0.6;
+      return;
+    }
+    // ligger i solstolen, tar en klunk då och då
+    tr.robot.position.copy(tr.seat);
+    tr.robot.rotation.set(-1.15, tr.seatYaw, 0);
+    const sip = Math.sin(t * 0.6) > 0.85;
+    for (const c of tr.robot.children) {
+      if (c.name !== 'arm') continue;
+      c.rotation.x = c.position.x > 0 ? (sip ? -2.4 : -0.3) : 0.2;
+    }
+  }
+
   // ---------- Liten strand med skyskrapor ----------
   private buildBeach(s: THREE.Scene, center: THREE.Vector3) {
     const g = new THREE.Group();
@@ -1306,6 +1414,7 @@ export class World {
 
     for (const a of this.agents.values()) this.updateAgent(a, dt, t);
     this.updateCcc(t);
+    this.updateBeachTrip(t);
 
     for (const [id, st] of this.stations) {
       const working = this.agents.get(id)!.status !== 'idle';
