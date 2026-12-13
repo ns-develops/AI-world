@@ -265,6 +265,13 @@ const server = http.createServer(async (req, res) => {
       return createReadStream(file).pipe(res);
     }
 
+    // /avregistrera utan kod (t.ex. om någon skriver in adressen själv): förklara hur man gör
+    if (req.method === 'GET' && /^\/(sites\/)?avregistrera\/?$/.test(p)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Avregistrera</title>
+<style>body{font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fffdf8;color:#23263a;margin:0}div{text-align:center;padding:24px;max-width:460px}</style></head>
+<body><div><h1>Avregistrera</h1><p>Klicka på avregistreringslänken längst ner i mejlet ni fick från oss, så hör vi inte av oss igen.</p><p>Ni kan också svara på mejlet med ”nej tack”.</p></div></body></html>`);
+    }
     // No Website Finder: publika sidor (ingen inloggning)
     m = p.match(/^\/sites\/([a-z0-9-]+)\/?$/);
     if (req.method === 'GET' && m) {

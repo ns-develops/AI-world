@@ -10,6 +10,16 @@ function linkify(text) {
   });
 }
 
+/** Det mottagaren ser: hela adressen med den unika koden, t.ex. www.creativetech.se/avregistrera/b959f8… */
+const optoutLabel = (url) => {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.startsWith('www.') ? '' : 'www.'}${u.hostname}${u.pathname}`; // t.ex. www.creativetech.se/avregistrera/b959f8…
+  } catch {
+    return 'avregistrera';
+  }
+};
+
 /** body = mejltexten, optout = avregistreringslänken (visas som "Klicka här") */
 export function toHtml(body, optout) {
   const paragraphs = String(body)
@@ -23,6 +33,6 @@ export function toHtml(body, optout) {
     })
     .join('');
   return `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#23263a">${paragraphs}
-<p style="margin:24px 0 0;font-size:12px;color:#888">Vill ni inte få fler mejl från oss? <a href="${esc(optout)}" style="color:#888">Klicka här</a> så hör vi inte av oss igen.</p>
+<p style="margin:24px 0 0;font-size:12px;color:#888">Vill ni inte få fler mejl från oss? Avregistrera er här: <a href="${esc(optout)}" style="color:#888">${esc(optoutLabel(optout))}</a></p>
 </body></html>`;
 }
