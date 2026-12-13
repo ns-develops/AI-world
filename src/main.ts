@@ -22,6 +22,35 @@ world.onPromo = () => void promo.show();
 const office = new OfficeView(document.body);
 world.onTower = () => office.show();
 
+// Demon: CEO och Quality Control pratar med varandra tills man startar sin första produktion
+const DEMO_CHAT: [AgentId, string][] = [
+  ['qc', 'Hej CEO! Jag har granskat det nya avsnittet.'],
+  ['ceo', 'Toppen! Stämmer alla fakta?'],
+  ['qc', 'Ja, alla källor är kontrollerade ✓'],
+  ['ceo', 'Hur låter rösten och undertexterna?'],
+  ['qc', 'Tydligt ljud och undertexterna är i synk.'],
+  ['ceo', 'Perfekt, då godkänner jag det!'],
+  ['qc', 'Jag lämnar över till YouTube Publisher 📡'],
+  ['ceo', 'Vill du se oss jobba? Starta en serie i panelen!'],
+];
+let demoChatTimer = 0;
+function startDemoChat() {
+  if (demoChatTimer) return;
+  let i = 0;
+  const next = () => {
+    const [agent, text] = DEMO_CHAT[i % DEMO_CHAT.length];
+    world.say(agent, text, 4);
+    i++;
+    // kort paus mellan replikerna, lite längre innan samtalet börjar om
+    demoChatTimer = window.setTimeout(next, i % DEMO_CHAT.length === 0 ? 9000 : 4600);
+  };
+  demoChatTimer = window.setTimeout(next, 2500);
+}
+function stopDemoChat() {
+  clearTimeout(demoChatTimer);
+  demoChatTimer = -1; // startas inte igen
+}
+
 world.onSelect = (id: AgentId) => {
   ui.setFilter(id);
   world.say(id, `Hej! Jag är ${AGENTS[id].name}.`, 2.5);
@@ -36,11 +65,13 @@ void api.connect(
         ideas.setLive(e.state.mode !== 'demo');
         nwf.setLive(e.state.mode !== 'demo');
         promo.setLive(e.state.mode !== 'demo');
+        if (e.state.mode === 'demo' && !e.state.jobs.length) startDemoChat();
         ui.setJobs(e.state.jobs);
         ui.setYoutube(e.state.youtube);
         for (const [id, status] of Object.entries(e.state.agentStatus)) world.setStatus(id as AgentId, status);
         break;
       case 'job':
+        stopDemoChat(); // man har börjat använda demot – agenterna pratar om sitt riktiga jobb i stället
         ui.upsertJob(e.job);
         break;
       case 'agent_status':
