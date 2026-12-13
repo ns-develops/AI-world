@@ -89,20 +89,21 @@ type OfficeTheme = {
   rows: number[];
   cols: number[];
   walker: number;
+  flip?: boolean; // spegelvänd planlösning: fönster och whiteboard på andra sidan
 };
 const OFFICES: OfficeTheme[] = [
   { sky: 0xdfe9f5, floor: 0xc9a27a, rug: 0x4f5d7a, wall: 0xf4f1ea, skyline: 0x7f9cc2,
     robots: [0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xb07cff, 0xff4d5e], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xffd43b },
   { sky: 0xffe3ec, floor: 0xead7c3, rug: 0xff8fb8, wall: 0xfff6f8, skyline: 0xd49ab4,
-    robots: [0xff6fb5, 0xffa94d, 0xb07cff, 0xffd43b, 0x4f8cff, 0x2ec4a6], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0x2ec4a6 },
+    robots: [0xff6fb5, 0xffa94d, 0xb07cff, 0xffd43b, 0x4f8cff, 0x2ec4a6], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0x2ec4a6, flip: true },
   { sky: 0x1f2a44, floor: 0x5b4a3d, rug: 0x2e6b5a, wall: 0xd9dee8, skyline: 0x31466e,
     robots: [0x2ec4a6, 0x4f8cff, 0x7fd6c2, 0xff6fb5, 0xffa94d, 0xb07cff], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xff6fb5 },
   { sky: 0xffe0b8, floor: 0xb98a5e, rug: 0xff8a3d, wall: 0xfff3e6, skyline: 0xc98a5a,
-    robots: [0xff8a3d, 0xffd43b, 0xff4d5e, 0x4f8cff, 0x2ec4a6, 0xff6fb5], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xb07cff },
+    robots: [0xff8a3d, 0xffd43b, 0xff4d5e, 0x4f8cff, 0x2ec4a6, 0xff6fb5], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xb07cff, flip: true },
   { sky: 0xe6e0ff, floor: 0xa8a3c2, rug: 0x7a5cd6, wall: 0xf3f1fb, skyline: 0x8b7fc2,
     robots: [0xb07cff, 0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xffd43b], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xffa94d },
   { sky: 0xf6d9a8, floor: 0x6b4a32, rug: 0xc9a24a, wall: 0xf6efe2, skyline: 0xa9875a,
-    robots: [0xffd43b, 0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xb07cff], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xff6fb5 },
+    robots: [0xffd43b, 0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xb07cff], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xff6fb5, flip: true },
 ];
 
 export class OfficeView {
@@ -161,15 +162,17 @@ export class OfficeView {
     const T = this.theme;
     scene.background = new THREE.Color(T.sky);
     const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 100);
-    camera.position.set(9, 7.5, 11);
+    const F = T.flip ? -1 : 1;
+    scene.scale.x = F; // spegelvänt rum
+    camera.position.set(9 * F, 7.5, 11);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0, 1.2, 0);
     controls.enableDamping = true;
     controls.minDistance = 6;
     controls.maxDistance = 20;
     controls.maxPolarAngle = Math.PI / 2.15;
-    controls.minAzimuthAngle = -0.2;
-    controls.maxAzimuthAngle = Math.PI / 2 + 0.2;
+    controls.minAzimuthAngle = T.flip ? -Math.PI / 2 - 0.2 : -0.2;
+    controls.maxAzimuthAngle = T.flip ? 0.2 : Math.PI / 2 + 0.2;
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0xc8b89a, 1.6));
     const sun = new THREE.DirectionalLight(0xfff3dc, 2);
@@ -234,6 +237,7 @@ export class OfficeView {
         screens.push(scr);
         const face = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.7), new THREE.MeshBasicMaterial({ map: scr.tex }));
         face.position.set(0, 1.75, -0.315);
+        face.scale.x = F; // så att koden på skärmen inte blir spegelvänd
         g.add(face);
         g.add(mesh(new THREE.BoxGeometry(0.9, 0.04, 0.3), mat(0x9aa1b5), 0, 1.16, 0.1)); // tangentbord
         g.add(mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.18, 12), mat(colors[(n + 2) % colors.length]), 0.95, 1.23, 0.15)); // kaffekopp
