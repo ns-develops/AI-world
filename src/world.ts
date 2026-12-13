@@ -94,6 +94,7 @@ export class World {
   private boat!: THREE.Group;
   private cityLights: THREE.MeshStandardMaterial[] = [];
   private beachTip?: THREE.Mesh;
+  private dolphins: { body: THREE.Group; splashes: THREE.Mesh[]; center: THREE.Vector3; phase: number; period: number }[] = [];
   private trip?: { boat: THREE.Group; robot: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; shore: THREE.Vector3; seat: THREE.Vector3; seatYaw: number; t0: number };
   private cccRobots: TeamRobot[] = [];
   private teamRobots = new Map<string, TeamRobot>(); // nyckel: "nwf:finder", "promo:mailer" …
@@ -231,6 +232,7 @@ export class World {
     this.buildSecondIsland(s, new THREE.Vector3(...ISLAND2));
     this.buildBeach(s, new THREE.Vector3(...BEACH));
     this.buildBeachTrip(s);
+    this.buildDolphins(s);
     this.buildThirdIsland(s, new THREE.Vector3(...ISLAND3));
     this.buildIdeasIsland(s, new THREE.Vector3(...ISLAND4));
     this.buildPromoterIsland(s, new THREE.Vector3(...ISLAND5));
@@ -882,6 +884,84 @@ export class World {
     }
   }
 
+  // ---------- Delfiner som hoppar mellan New Ideas och strandön ----------
+  private buildDolphins(s: THREE.Scene) {
+    const a = new THREE.Vector3(...ISLAND4);
+    const b = new THREE.Vector3(...BEACH);
+    const skin = mat(0x6f8fae, { roughness: 0.35, metalness: 0.1 });
+    const belly = mat(0xdfe8f0, { roughness: 0.4 });
+    const splashMat = () => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+    for (let i = 0; i < 4; i++) {
+      const d = new THREE.Group();
+      const body = mesh(new THREE.SphereGeometry(0.5, 16, 12), skin);
+      body.scale.set(0.75, 0.7, 2.2);
+      d.add(body);
+      const tummy = mesh(new THREE.SphereGeometry(0.46, 14, 10), belly, 0, -0.12, 0.1);
+      tummy.scale.set(0.65, 0.55, 1.9);
+      d.add(tummy);
+      d.add(mesh(new THREE.ConeGeometry(0.12, 0.6, 10).rotateX(Math.PI / 2), skin, 0, -0.05, 1.3)); // nos
+      const fin = mesh(new THREE.ConeGeometry(0.18, 0.55, 4), skin, 0, 0.45, -0.1);
+      fin.rotation.x = -0.5;
+      fin.scale.set(0.35, 1, 1);
+      d.add(fin); // ryggfena
+      for (const sx of [-1, 1]) {
+        const side = mesh(new THREE.BoxGeometry(0.45, 0.04, 0.22), skin, sx * 0.38, -0.18, 0.35);
+        side.rotation.z = sx * -0.5;
+        d.add(side); // bröstfenor
+      }
+      const tail = mesh(new THREE.BoxGeometry(0.9, 0.05, 0.3), skin, 0, 0, -1.25);
+      d.add(tail); // stjärtfena
+      for (const sx of [-0.17, 0.17]) d.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), mat(0x1c2033), sx, 0.06, 0.85)); // ögon
+      d.rotation.order = 'YXZ';
+      d.visible = false;
+      s.add(d);
+      // plask när delfinen hoppar upp och dyker ner
+      const splashes = [0, 1].map(() => {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.55, 24), splashMat());
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = -1.15;
+        s.add(ring);
+        return ring;
+      });
+      const center = a.clone().lerp(b, 0.3 + i * 0.13).add(new THREE.Vector3((i % 2 ? 1 : -1) * 4, 0, (i - 1.5) * 3));
+      this.dolphins.push({ body: d, splashes, center, phase: i * 1.7, period: 5 + i * 0.9 });
+    }
+  }
+
+  private updateDolphins(t: number) {
+    const JUMP = 1.5;
+    for (const d of this.dolphins) {
+      const cyc = (t + d.phase) % d.period;
+      const n = Math.floor((t + d.phase) / d.period); // vilket hopp i ordningen – riktningen ändras varje gång
+      const heading = n * 1.9 + d.phase;
+      const dir = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+      const start = d.center.clone().addScaledVector(dir, -2.6);
+      const end = d.center.clone().addScaledVector(dir, 2.6);
+      if (cyc < JUMP) {
+        const u = cyc / JUMP;
+        d.body.visible = true;
+        d.body.position.lerpVectors(start, end, u);
+        d.body.position.y = -1.6 + Math.sin(Math.PI * u) * 2.6;
+        // nosen följer bågen: uppåt i början, nedåt i slutet
+        d.body.rotation.set(-Math.cos(Math.PI * u) * 0.9, heading, Math.sin(t * 3) * 0.08);
+      } else {
+        d.body.visible = false;
+      }
+      // plaskringar vid start och landning
+      d.splashes.forEach((ring, k) => {
+        const at = k === 0 ? 0 : JUMP;
+        const age = cyc - at;
+        const m = ring.material as THREE.MeshBasicMaterial;
+        if (age >= 0 && age < 1.2) {
+          ring.position.x = (k === 0 ? start : end).x;
+          ring.position.z = (k === 0 ? start : end).z;
+          ring.scale.setScalar(1 + age * 2.5);
+          m.opacity = 0.75 * (1 - age / 1.2);
+        } else m.opacity = 0;
+      });
+    }
+  }
+
   // ---------- En robot från Commercial Content Creator åker båt till stranden och solar ----------
   private buildBeachTrip(s: THREE.Scene) {
     const c2 = new THREE.Vector3(...ISLAND2);
@@ -1415,6 +1495,7 @@ export class World {
     for (const a of this.agents.values()) this.updateAgent(a, dt, t);
     this.updateCcc(t);
     this.updateBeachTrip(t);
+    this.updateDolphins(t);
 
     for (const [id, st] of this.stations) {
       const working = this.agents.get(id)!.status !== 'idle';
