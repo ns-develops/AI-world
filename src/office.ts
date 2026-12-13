@@ -78,12 +78,40 @@ function robot(color: number) {
   return body;
 }
 
+/** Varje skyskrapa har ett eget kontor – samma möblering, egna färger. Namn läggs till senare. */
+type OfficeTheme = {
+  sky: number; // bakgrunden utanför
+  floor: number;
+  rug: number;
+  wall: number;
+  skyline: number;
+  robots: number[];
+  rows: number[];
+  cols: number[];
+  walker: number;
+};
+const OFFICES: OfficeTheme[] = [
+  { sky: 0xdfe9f5, floor: 0xc9a27a, rug: 0x4f5d7a, wall: 0xf4f1ea, skyline: 0x7f9cc2,
+    robots: [0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xb07cff, 0xff4d5e], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xffd43b },
+  { sky: 0xffe3ec, floor: 0xead7c3, rug: 0xff8fb8, wall: 0xfff6f8, skyline: 0xd49ab4,
+    robots: [0xff6fb5, 0xffa94d, 0xb07cff, 0xffd43b, 0x4f8cff, 0x2ec4a6], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0x2ec4a6 },
+  { sky: 0x1f2a44, floor: 0x5b4a3d, rug: 0x2e6b5a, wall: 0xd9dee8, skyline: 0x31466e,
+    robots: [0x2ec4a6, 0x4f8cff, 0x7fd6c2, 0xff6fb5, 0xffa94d, 0xb07cff], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xff6fb5 },
+  { sky: 0xffe0b8, floor: 0xb98a5e, rug: 0xff8a3d, wall: 0xfff3e6, skyline: 0xc98a5a,
+    robots: [0xff8a3d, 0xffd43b, 0xff4d5e, 0x4f8cff, 0x2ec4a6, 0xff6fb5], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xb07cff },
+  { sky: 0xe6e0ff, floor: 0xa8a3c2, rug: 0x7a5cd6, wall: 0xf3f1fb, skyline: 0x8b7fc2,
+    robots: [0xb07cff, 0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xffd43b], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xffa94d },
+  { sky: 0xf6d9a8, floor: 0x6b4a32, rug: 0xc9a24a, wall: 0xf6efe2, skyline: 0xa9875a,
+    robots: [0xffd43b, 0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xb07cff], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xff6fb5 },
+];
+
 export class OfficeView {
   private el: HTMLDivElement;
   private holder: HTMLDivElement;
   private renderer: THREE.WebGLRenderer | null = null;
   private raf = 0;
   private cleanup: (() => void) | null = null;
+  private theme: OfficeTheme = OFFICES[0];
 
   constructor(root: HTMLElement) {
     this.el = document.createElement('div');
@@ -102,8 +130,10 @@ export class OfficeView {
     root.append(this.el);
   }
 
-  show() {
+  /** Öppnar kontoret i skyskrapa nummer `tower` */
+  show(tower = 0) {
     if (!this.el.hidden) return;
+    this.theme = OFFICES[((tower % OFFICES.length) + OFFICES.length) % OFFICES.length];
     this.el.hidden = false;
     requestAnimationFrame(() => this.start());
   }
@@ -128,7 +158,8 @@ export class OfficeView {
     this.renderer = renderer;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdfe9f5);
+    const T = this.theme;
+    scene.background = new THREE.Color(T.sky);
     const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 100);
     camera.position.set(9, 7.5, 11);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -152,18 +183,18 @@ export class OfficeView {
     scene.add(sun);
 
     // Golv och väggar
-    const floor = mesh(new THREE.BoxGeometry(16, 0.2, 14), mat(0xc9a27a), 0, -0.1, 0);
+    const floor = mesh(new THREE.BoxGeometry(16, 0.2, 14), mat(T.floor), 0, -0.1, 0);
     scene.add(floor);
-    const rug = mesh(new THREE.BoxGeometry(9, 0.02, 7), mat(0x4f5d7a), 0.5, 0.01, 0.5);
+    const rug = mesh(new THREE.BoxGeometry(9, 0.02, 7), mat(T.rug), 0.5, 0.01, 0.5);
     scene.add(rug);
-    const wallMat = mat(0xf4f1ea);
+    const wallMat = mat(T.wall);
     scene.add(mesh(new THREE.BoxGeometry(16, 5, 0.2), wallMat, 0, 2.5, -7)); // bakvägg
     scene.add(mesh(new THREE.BoxGeometry(0.2, 5, 14), wallMat, -8, 2.5, 0)); // vänster vägg
 
     // Stora fönster med stadssiluett utanför
     const glass = mat(0xbfe3ff, { emissive: 0x8fc8ff, emissiveIntensity: 0.35, roughness: 0.1 });
     for (let i = 0; i < 4; i++) scene.add(mesh(new THREE.BoxGeometry(3.2, 2.8, 0.05), glass, -5.6 + i * 3.7, 2.7, -6.88));
-    const skyline = mat(0x7f9cc2, { emissive: 0x4f6c92, emissiveIntensity: 0.3 });
+    const skyline = mat(T.skyline, { emissive: 0x4f6c92, emissiveIntensity: 0.3 });
     for (let i = 0; i < 14; i++) {
       const hgt = 0.6 + ((i * 37) % 10) / 6;
       scene.add(mesh(new THREE.BoxGeometry(0.9, hgt, 0.1), skyline, -7.2 + i * 1.05, 1.3 + hgt / 2, -6.95));
@@ -184,13 +215,13 @@ export class OfficeView {
     // Skrivbord, datorer och robotar som jobbar
     const screens: { tick: () => void }[] = [];
     const workers: { body: THREE.Group; phase: number }[] = [];
-    const colors = [0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xb07cff, 0xff4d5e];
+    const colors = T.robots;
     const desk = mat(0xfaf7f2);
     const deskLeg = mat(0x3a3f52);
     const chairMat = mat(0x2d3142);
     let n = 0;
-    for (const row of [-2.6, 1.6])
-      for (const col of [-3.6, 0, 3.6]) {
+    for (const row of T.rows)
+      for (const col of T.cols) {
         const g = new THREE.Group();
         g.position.set(col, 0, row);
         scene.add(g);
@@ -234,7 +265,7 @@ export class OfficeView {
     scene.add(mesh(new THREE.BoxGeometry(0.5, 0.25, 0.05), mat(0xff8a3d, { emissive: 0xff8a3d, emissiveIntensity: 0.6 }), 6.8, 1.15, 5.83));
 
     // En robot som går runt med kaffe
-    const walker = robot(0xffd43b);
+    const walker = robot(T.walker);
     walker.scale.setScalar(0.72);
     walker.add(mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.22, 12), mat(0xffffff), 0.64, 0.65, 0.25));
     scene.add(walker);

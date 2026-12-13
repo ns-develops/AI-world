@@ -20,7 +20,7 @@ world.onNwf = () => void nwf.show();
 const promo = new PromoterPanel(document.body);
 world.onPromo = () => void promo.show();
 const office = new OfficeView(document.body);
-world.onTower = () => office.show();
+world.onTower = (i) => office.show(i);
 
 // Demon: CEO och Quality Control pratar med varandra tills man startar sin första produktion
 const DEMO_CHAT: [AgentId, string][] = [

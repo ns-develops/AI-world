@@ -118,7 +118,7 @@ export class World {
   /** Anropas när man klickar på mitten av Promoter Island */
   onPromo: () => void = () => {};
   /** Anropas när man klickar på en skyskrapa på strandön */
-  onTower: () => void = () => {};
+  onTower: (index: number) => void = () => {};
   private towers: THREE.Mesh[] = [];
   private ideaStone?: THREE.Object3D;
 
@@ -1844,7 +1844,8 @@ export class World {
     this.raycaster.setFromCamera(p, this.camera);
     if (this.nwfCore && this.raycaster.intersectObject(this.nwfCore, true).length) return this.onNwf();
     if (this.promoCore && this.raycaster.intersectObject(this.promoCore, true).length) return this.onPromo();
-    if (this.towers.length && this.raycaster.intersectObjects(this.towers, false).length) return this.onTower();
+    const towerHit = this.towers.length ? this.raycaster.intersectObjects(this.towers, false)[0] : undefined;
+    if (towerHit) return this.onTower(this.towers.indexOf(towerHit.object as THREE.Mesh));
     if (this.ideaStone && this.raycaster.intersectObject(this.ideaStone, true).length) return this.onIdeas();
     const hit = this.raycaster.intersectObjects([...this.agents.values()].map((a) => a.body), true)[0];
     const id = hit?.object.userData.agent as AgentId | undefined;
