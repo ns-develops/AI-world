@@ -30,7 +30,7 @@ const DEMO_CHAT: [AgentId, string][] = [
   ['ceo', 'Hur låter rösten och undertexterna?'],
   ['qc', 'Tydligt ljud och undertexterna är i synk.'],
   ['ceo', 'Perfekt, då godkänner jag det!'],
-  ['qc', 'Jag lämnar över till YouTube Publisher 📡'],
+  ['qc', 'Jag lämnar över till YouTube Publisher.'],
   ['ceo', 'Vill du se oss jobba? Starta en serie i panelen!'],
 ];
 let demoChatTimer = 0;
