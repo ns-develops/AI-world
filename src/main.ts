@@ -65,6 +65,7 @@ void api.connect(
         ideas.setLive(e.state.mode !== 'demo');
         nwf.setLive(e.state.mode !== 'demo');
         promo.setLive(e.state.mode !== 'demo');
+        office.setLive(e.state.mode !== 'demo'); // Agreements bara i Live-läget
         if (e.state.mode === 'demo' && !e.state.jobs.length) startDemoChat();
         ui.setJobs(e.state.jobs);
         ui.setYoutube(e.state.youtube);

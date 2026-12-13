@@ -293,3 +293,12 @@ button.link { background: none; border: 0; color: #4f8cff; cursor: pointer; font
   white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
+
+/* Agreements: formulär i kontoret */
+.agreement-form { position: absolute; left: 16px; bottom: 16px; z-index: 2; width: min(300px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.95); box-shadow: 0 8px 24px #0003; }
+.agreement-form[hidden] { display: none; }
+.agreement-form h3 { margin: 0 0 2px; font-size: 15px; }
+.agreement-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.agreement-form input, .agreement-form textarea { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid #e3ddd0; border-radius: 10px; background: #fff; color: #23263a; resize: vertical; }
+.agreement-form button { font: inherit; font-weight: 600; padding: 9px 12px; border: 0; border-radius: 10px; background: #23263a; color: #fff; cursor: pointer; }
+.agreement-form .agreement-msg { color: #d6336c; min-height: 0; }

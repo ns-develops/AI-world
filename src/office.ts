@@ -1,5 +1,6 @@
 // Kontorslandskapet inne i skyskraporna: en egen liten 3D-scen med robotar som jobbar vid datorer.
 import * as THREE from 'three';
+import { makePdf } from './pdf';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
@@ -89,13 +90,15 @@ type OfficeTheme = {
   rows: number[];
   cols: number[];
   walker: number;
+  title?: string; // eget namn på kontoret
+  agreements?: boolean; // här skapar man avtal
   flip?: boolean; // spegelvänd planlösning: fönster och whiteboard på andra sidan
 };
 const OFFICES: OfficeTheme[] = [
   { sky: 0xdfe9f5, floor: 0xc9a27a, rug: 0x4f5d7a, wall: 0xf4f1ea, skyline: 0x7f9cc2,
     robots: [0x4f8cff, 0xff6fb5, 0x2ec4a6, 0xffa94d, 0xb07cff, 0xff4d5e], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xffd43b },
   { sky: 0xffe3ec, floor: 0xead7c3, rug: 0xff8fb8, wall: 0xfff6f8, skyline: 0xd49ab4,
-    robots: [0xff6fb5, 0xffa94d, 0xb07cff, 0xffd43b, 0x4f8cff, 0x2ec4a6], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0x2ec4a6, flip: true },
+    robots: [0xff6fb5, 0xffa94d, 0xb07cff, 0xffd43b, 0x4f8cff, 0x2ec4a6], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0x2ec4a6, flip: true, title: 'Agreements', agreements: true },
   { sky: 0x1f2a44, floor: 0x5b4a3d, rug: 0x2e6b5a, wall: 0xd9dee8, skyline: 0x31466e,
     robots: [0x2ec4a6, 0x4f8cff, 0x7fd6c2, 0xff6fb5, 0xffa94d, 0xb07cff], rows: [-2.6, 1.6], cols: [-3.6, 0, 3.6], walker: 0xff6fb5 },
   { sky: 0xffe0b8, floor: 0xb98a5e, rug: 0xff8a3d, wall: 0xfff3e6, skyline: 0xc98a5a,
@@ -113,6 +116,8 @@ export class OfficeView {
   private raf = 0;
   private cleanup: (() => void) | null = null;
   private theme: OfficeTheme = OFFICES[0];
+  private form!: HTMLFormElement;
+  private live = false; // Agreements visas bara i Live-läget
 
   constructor(root: HTMLElement) {
     this.el = document.createElement('div');
@@ -123,7 +128,20 @@ export class OfficeView {
         <button type="button" class="ideas-close" aria-label="Stäng">✕</button>
         <div class="office-title"><h2>Kontoret i skyskrapan</h2><small>Dra för att titta runt · scrolla för att zooma</small></div>
         <div class="office-view"></div>
+        <form class="agreement-form" hidden>
+          <h3>Nytt avtal</h3>
+          <label>Företagsnamn<input name="company" required autocomplete="off" /></label>
+          <label>Organisationsnummer<input name="orgnr" placeholder="556677-8899" autocomplete="off" /></label>
+          <label>Adress<textarea name="address" rows="2"></textarea></label>
+          <button type="submit">Ladda ner PDF</button>
+          <small class="agreement-msg"></small>
+        </form>
       </div>`;
+    this.form = this.el.querySelector('.agreement-form')!;
+    this.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.downloadAgreement();
+    });
     this.holder = this.el.querySelector('.office-view')!;
     this.el.querySelector('.ideas-close')!.addEventListener('click', () => this.hide());
     this.el.addEventListener('click', (e) => e.target === this.el && this.hide());
@@ -135,8 +153,50 @@ export class OfficeView {
   show(tower = 0) {
     if (!this.el.hidden) return;
     this.theme = OFFICES[((tower % OFFICES.length) + OFFICES.length) % OFFICES.length];
+    const agreements = this.live && !!this.theme.agreements;
+    this.el.querySelector('.office-title h2')!.textContent = this.theme.title ?? 'Kontoret i skyskrapan'; // namnet syns även i demon
+    this.form.hidden = !agreements;
     this.el.hidden = false;
     requestAnimationFrame(() => this.start());
+  }
+
+  /** Live-läget (åtkomstkod) visar Agreements; i demon är det ett vanligt kontor */
+  setLive(live: boolean) {
+    this.live = live;
+    if (!live) this.form.hidden = true;
+  }
+
+  /** Skapar avtalet som PDF och laddar ner det (allt sker i webbläsaren, inget sparas) */
+  private downloadAgreement() {
+    const data = new FormData(this.form);
+    const company = String(data.get('company') || '').trim();
+    const orgnr = String(data.get('orgnr') || '').trim();
+    const address = String(data.get('address') || '').trim();
+    const msg = this.form.querySelector('.agreement-msg')!;
+    if (!company) {
+      msg.textContent = 'Fyll i företagsnamn.';
+      return;
+    }
+    if (orgnr && !/^\d{6}-?\d{4}$/.test(orgnr)) {
+      msg.textContent = 'Organisationsnummer ska vara 10 siffror, t.ex. 556677-8899.';
+      return;
+    }
+    msg.textContent = '';
+    const today = new Date().toLocaleDateString('sv-SE');
+    const blob = makePdf([
+      { text: 'Avtal', size: 22, bold: true },
+      { text: `Datum: ${today}`, size: 10, gap: 4 },
+      { text: 'Part', size: 13, bold: true, gap: 24 },
+      { text: `Företagsnamn: ${company}`, gap: 6 },
+      { text: `Organisationsnummer: ${orgnr || '–'}` },
+      { text: `Adress: ${address.replace(/\n+/g, ', ') || '–'}` },
+    ]);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `avtal-${company.toLowerCase().replace(/[^a-z0-9åäö]+/g, '-').replace(/^-|-$/g, '') || 'foretag'}.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   hide() {
