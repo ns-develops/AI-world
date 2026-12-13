@@ -391,7 +391,10 @@ async function draftEmail(lead) {
   update(lead, { draft: { subject, body, to: lead.email || '' } });
 }
 
-const optoutUrl = (lead) => `${serverBase()}/avregistrera/${lead.optoutToken}`;
+// Avregistreringslänken visas på din domän (t.ex. creativetech.se/avregistrera/…) om NWF_SITE_BASE är satt.
+// Netlify skickar den vidare till servern – se raden för /avregistrera/* i _redirects.
+const linkBase = () => (process.env.NWF_SITE_BASE || serverBase()).replace(/\/$/, '');
+const optoutUrl = (lead) => `${linkBase()}/avregistrera/${lead.optoutToken}`;
 const footer = (lead) => `\n\n—\nVill du inte få fler mejl från oss? Klicka här så hör vi inte av oss igen: ${optoutUrl(lead)}`;
 
 // ---------- CEO ----------
