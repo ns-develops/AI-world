@@ -52,7 +52,10 @@ export class PromoterPanel {
     }
     this.body.innerHTML = '<p class="ideas-muted">Hämtar…</p>';
     try {
-      this.state = await api.promoState();
+      const st = await api.promoState();
+      if (!st || !Array.isArray(st.leads) || !Array.isArray(st.campaigns))
+        throw new Error('Servern svarade inte som väntat. Kontrollera att Railway är igång och har deployat klart, och försök igen.');
+      this.state = { ...st, declined: st.declined || [], senders: st.senders || [] };
       if (this.state.leads.some((l) => l.status === 'awaiting')) this.tab = 'review';
       this.render();
     } catch (err) {
