@@ -199,6 +199,7 @@ export interface PromoState {
   testMode: boolean;
   canSend: boolean;
   defaultFrom: string;
+  senders?: { from: string; optout: string }[];
   limits: { perRun: number; leadsPerDay: number; mailsPerDay: number };
   usage: { leads: number; mails: number };
   campaigns: PromoCampaign[];
@@ -208,7 +209,7 @@ export interface PromoState {
 
 export const api = {
   promoState: () => request<PromoState>('/api/promo'),
-  promoSearch: (campaignId: string, city: string, max: number) => post<{ ok: boolean; max: number }>('/api/promo/search', { campaignId, city, max }),
+  promoSearch: (campaignId: string, city: string, max: number, type = '') => post<{ ok: boolean; max: number }>('/api/promo/search', { campaignId, city, type, max }),
   promoSaveCampaign: (c: Partial<PromoCampaign>) => post<PromoCampaign>('/api/promo/campaigns', c),
   promoDeleteCampaign: (id: string) => post<{ ok: boolean }>(`/api/promo/campaigns/${id}/delete`, {}),
   promoAction: (id: string, action: 'approve' | 'reject' | 'decline', body: Record<string, unknown> = {}) =>

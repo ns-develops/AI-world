@@ -11,7 +11,7 @@ const ISLAND2: [number, number, number] = [60, 0, -42]; // ön "Commercial Conte
 const BEACH: [number, number, number] = [-6, 0, -54]; // liten strand med skyskrapor
 const ISLAND3: [number, number, number] = [56, 0, 36]; // ön "Website Promoter"
 const ISLAND4: [number, number, number] = [-62, 0, -6]; // ön "New Ideas" – natur och en sten med idéer
-const ISLAND5: [number, number, number] = [-48, 0, 48]; // ön "Promoter Island" – kampanjer via mejl
+const ISLAND5: [number, number, number] = [-48, 0, 48]; // ön "Outreach and Campaigns" – kampanjer via mejl
 /** Riktningen från New Ideas till strandön (där bron går) */
 const BRIDGE_ANGLE = Math.atan2(BEACH[2] - ISLAND4[2], BEACH[0] - ISLAND4[0]);
 const DOCK_ANGLE = Math.PI / 2; // bryggan ligger mellan Script- och Video-stationen, närmast kameran // sekunder för att gå till nästa station
@@ -115,7 +115,7 @@ export class World {
   onIdeas: () => void = () => {};
   /** Anropas när man klickar på kristallen i mitten av Website Promoter */
   onNwf: () => void = () => {};
-  /** Anropas när man klickar på mitten av Promoter Island */
+  /** Anropas när man klickar på mitten av Outreach and Campaigns */
   onPromo: () => void = () => {};
   /** Anropas när man klickar på en skyskrapa på strandön */
   onTower: (index: number) => void = () => {};
@@ -463,7 +463,7 @@ export class World {
     }
   }
 
-  // ---------- Promoter Island: kampanjer via mejl (t.ex. bokningssystem för BRF) ----------
+  // ---------- Outreach and Campaigns: kampanjer via mejl (t.ex. bokningssystem för BRF) ----------
   private buildPromoterIsland(s: THREE.Scene, center: THREE.Vector3) {
     const g = new THREE.Group();
     g.position.copy(center);
@@ -498,7 +498,7 @@ export class World {
       horn.add(wave);
       this.cccAnimated.push({ obj: wave, kind: 'wave' });
     }
-    const label = this.makeLabel('Promoter Island', 'world-title');
+    const label = this.makeLabel('Outreach and Campaigns', 'world-title');
     label.position.set(0, 5.6, 0);
     g.add(label);
     const hint = this.makeLabel('Klicka på megafonen för kampanjerna', 'idea-hint');
@@ -1518,7 +1518,7 @@ export class World {
   }
 
   // ---------- Publikt API ----------
-  /** En robot på en ö med agentflöde (Website Promoter, Promoter Island) säger något */
+  /** En robot på en ö med agentflöde (Website Promoter, Outreach and Campaigns) säger något */
   teamSay(team: string, kind: string, text: string, seconds = 4.5) {
     const r = this.teamRobots.get(`${team}:${kind}`);
     if (!r?.bubble) return;

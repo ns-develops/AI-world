@@ -151,7 +151,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/jarvis') return json(res, 200, await jarvis.briefing());
     if (req.method === 'GET' && p === '/api/ideas') return json(res, 200, await ideas.getIdeas());
 
-    // Promoter Island
+    // Outreach and Campaigns
     if (req.method === 'GET' && p === '/api/promo') return json(res, 200, await promoter.state());
     if (req.method === 'POST' && p === '/api/promo/search') return json(res, 202, await promoter.search(await readBody(req)));
     if (req.method === 'POST' && p === '/api/promo/campaigns') return json(res, 200, await promoter.saveCampaign(await readBody(req)));
@@ -283,7 +283,7 @@ const server = http.createServer(async (req, res) => {
     m = p.match(/^\/avregistrera\/([a-f0-9]{32})$/);
     if (req.method === 'GET' && m) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      await promoter.optout(m[1]); // länken kan höra till Promoter Island
+      await promoter.optout(m[1]); // länken kan höra till Outreach and Campaigns
       return res.end(await nwf.optout(m[1]));
     }
 

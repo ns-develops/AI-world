@@ -1,4 +1,4 @@
-// Promoter Island: kampanjer där agenterna hittar mottagare (t.ex. bostadsrättsföreningar),
+// Outreach and Campaigns: kampanjer där agenterna hittar mottagare (t.ex. bostadsrättsföreningar),
 // tar fram en publicerad kontaktadress, fyller i kampanjens mejlmall – och du godkänner varje mejl.
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -126,6 +126,7 @@ export async function state() {
     testMode: testMode(),
     canSend: canSend(),
     defaultFrom: defaultFrom(),
+    senders: senders(),
     limits: { perRun: maxPerRun(), leadsPerDay: maxLeadsPerDay(), mailsPerDay: maxMailsPerDay() },
     usage: usage(),
     campaigns: db.campaigns,
@@ -167,18 +168,20 @@ let running = false;
 let queue = Promise.resolve();
 
 /** Startar en sökning: Prospect Finder → Contact Researcher → Copywriter → CEO */
-export async function search({ campaignId, city, max }) {
+export async function search({ campaignId, city, type, max }) {
   await load();
   const campaign = db.campaigns.find((c) => c.id === campaignId);
   if (!campaign) throw new Error('Välj en kampanj');
-  city = String(city || '').trim().slice(0, 60);
-  if (!city) throw new Error('Fyll i stad eller område');
+  city = String(city || '').trim().slice(0, 60) || 'Sverige'; // tomt = hela Sverige
+  // Typ av företag (t.ex. hotell, restaurang) – tomt = kampanjens målgrupp
+  type = String(type || '').trim().slice(0, 60);
+  const target = type ? { ...campaign, target: type, targetDescription: `${type} – företagets egen e-post (info@, kontakt@ o.d.)` } : campaign;
   if (running) throw new Error('Agenterna jobbar redan – vänta tills sökningen är klar');
   const left = maxLeadsPerDay() - usage().leads;
   if (left <= 0) throw new Error(`Dagens gräns är nådd (${maxLeadsPerDay()} mottagare per dag, PROMO_DAILY_LEADS)`);
   const n = Math.min(Number(max) || maxPerRun(), maxPerRun(), left);
   running = true;
-  queue = queue.then(() => run(campaign, city, n)).finally(() => (running = false));
+  queue = queue.then(() => run(target, city, n)).finally(() => (running = false));
   return { ok: true, max: n, testMode: testMode() };
 }
 
@@ -255,11 +258,11 @@ async function run(campaign, city, n) {
 async function findProspects(campaign, city, n) {
   const out = await askClaudeJson({
     system:
-      'Du är en noggrann researcher som söker på webben efter organisationer i Sverige. ' +
+      'Du är en noggrann researcher som söker på webben efter företag och organisationer i Sverige. ' +
       'Ta bara med e-postadresser som organisationen själv har publicerat (egen hemsida, kontaktsida, styrelsesida) och ange sidan som källa. Gissa ALDRIG en adress. ' +
       'Hoppa över privatpersoner – ta bara med organisationens egna adresser (t.ex. styrelsen@, info@, kontakt@).',
     prompt:
-      `Hitta upp till ${n} organisationer av typen "${campaign.target}" (${campaign.targetDescription || campaign.target}) i ${city}.\n` +
+      `Hitta upp till ${n} företag eller organisationer av typen "${campaign.target}" (${campaign.targetDescription || campaign.target}) i ${city}.\n` +
       'Returnera { "prospects": [{ "name": string, "email": string|null, "emailSource": url|null, "website": url|null, "address": string|null, "note": "kort om dem, max 1 mening" }] }',
     maxTokens: 4000,
     webSearch: true,
@@ -295,8 +298,26 @@ function fakeProspects(campaign, city, n) {
 // Avregistreringslänken visas på din domän (t.ex. creativetech.se/avregistrera/…) om NWF_SITE_BASE är satt.
 // Netlify skickar den vidare till servern – se raden för /avregistrera/* i _redirects.
 const linkBase = () => (process.env.NWF_SITE_BASE || serverBase()).replace(/\/$/, '');
-const optoutUrl = (lead) => `${linkBase()}/avregistrera/${lead.optoutToken}`;
-const footer = (lead) => `\n\n—\nVill ni inte få fler mejl från oss? Klicka här så hör vi inte av oss igen: ${optoutUrl(lead)}`;
+const domainOf = (from) => (String(from || '').match(/@([^\s>]+)/)?.[1] || '').toLowerCase();
+/** Domän → adress för avregistreringslänken, t.ex. PROMO_LINK_BASES="stafflyai.se=https://stafflyai.se" */
+function linkBases() {
+  const map = {};
+  for (const part of String(process.env.PROMO_LINK_BASES || '').split(',')) {
+    const [d, url] = part.split('=').map((x) => x?.trim());
+    if (d && /^https?:\/\//.test(url || '')) map[d.toLowerCase().replace(/^www\./, '')] = url.replace(/\/$/, '');
+  }
+  return map;
+}
+/** Avregistreringslänken följer avsändarens domän; saknas en adress för domänen används standardlänken (som alltid fungerar). */
+const linkBaseFor = (from) => linkBases()[domainOf(from).replace(/^www\./, '')] || linkBase();
+const optoutUrl = (lead, from) => `${linkBaseFor(from)}/avregistrera/${lead.optoutToken}`;
+const footer = (lead, from) => `\n\n—\nVill ni inte få fler mejl från oss? Klicka här så hör vi inte av oss igen: ${optoutUrl(lead, from)}`;
+/** Avsändarna man kan välja mellan i kampanjen: PROMO_SENDERS="Natalie <app@creativetech.se>,Staffly AI <hello@stafflyai.se>" */
+const senders = () =>
+  [...new Set([defaultFrom(), ...String(process.env.PROMO_SENDERS || '').split(',')].map((x) => x.trim()).filter((x) => /@/.test(x)))].map((from) => ({
+    from,
+    optout: `${linkBaseFor(from).replace(/^https?:\/\//, '')}/avregistrera/…`,
+  }));
 
 export async function approve(id, { subject, body, to } = {}) {
   await load();
@@ -318,19 +339,20 @@ export async function approve(id, { subject, body, to } = {}) {
   status('mailer', 'working');
   try {
     let sentVia = 'test';
+    const sender = campaign.from || defaultFrom();
     if (canSend() && !lead.test) {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { authorization: `Bearer ${resendKey()}`, 'content-type': 'application/json' },
         body: JSON.stringify({
-          from: campaign.from || defaultFrom(),
+          from: sender,
           to: [email],
           ...(campaign.replyTo ? { reply_to: campaign.replyTo } : {}),
           ...(mailBcc() ? { bcc: [mailBcc()] } : {}),
           subject: draft.subject,
-          text: draft.body + footer(lead),
-          html: toHtml(draft.body, optoutUrl(lead)),
-          headers: { 'List-Unsubscribe': `<${optoutUrl(lead)}>` },
+          text: draft.body + footer(lead, sender),
+          html: toHtml(draft.body, optoutUrl(lead, sender)),
+          headers: { 'List-Unsubscribe': `<${optoutUrl(lead, sender)}>` },
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -380,7 +402,7 @@ function markDeclined(lead, via) {
   say('mailer', `${lead.name} har tackat nej – de kontaktas aldrig igen.`);
 }
 
-/** Avregistreringslänken (delas med Website Promoter). Returnerar true om länken hörde till Promoter Island. */
+/** Avregistreringslänken (delas med Website Promoter). Returnerar true om länken hörde till Outreach and Campaigns. */
 export async function optout(token) {
   await load();
   const lead = db.leads.find((l) => l.optoutToken === token);

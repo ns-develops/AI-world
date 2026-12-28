@@ -1,4 +1,4 @@
-// Panelen för Promoter Island: kampanjer, sökning efter mottagare, godkännande och skickade mejl.
+// Panelen för Outreach and Campaigns: kampanjer, sökning efter mottagare, godkännande och skickade mejl.
 import { api, type PromoCampaign, type PromoLead, type PromoState } from './api';
 
 type Tab = 'search' | 'review' | 'sent' | 'campaigns' | 'declined';
@@ -26,7 +26,7 @@ export class PromoterPanel {
     this.el.innerHTML = `
       <div class="ideas-card nwf-card promo-card">
         <button type="button" class="ideas-close" aria-label="Stäng">✕</button>
-        <h2>Promoter Island</h2>
+        <h2>Outreach and Campaigns</h2>
         <div class="nwf-tabs"></div>
         <div class="nwf-body"></div>
       </div>`;
@@ -120,7 +120,8 @@ export class PromoterPanel {
     return `
       <form class="nwf-form promo-form">
         <label>Kampanj<select name="campaign">${s.campaigns.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
-        <label>Stad eller område<input name="city" required maxlength="60" placeholder="t.ex. Göteborg eller Majorna" /></label>
+        <label>Typ av företag <small>(tomt = kampanjens målgrupp)</small><input name="type" maxlength="60" placeholder="t.ex. hotell, restaurang, frisör" /></label>
+        <label>Stad eller område <small>(tomt = hela Sverige)</small><input name="city" maxlength="60" placeholder="t.ex. Göteborg eller Majorna" /></label>
         <label>Max antal<input name="max" type="number" min="1" max="${s.limits.perRun}" value="${Math.min(5, s.limits.perRun)}" /></label>
         <button class="primary" type="submit"${busy.length ? ' disabled' : ''}>Hitta mottagare</button>
       </form>
@@ -171,6 +172,19 @@ export class PromoterPanel {
       .join('')}</ul>`;
   }
 
+  /** Valen i Avsändare – avregistreringslänken i mejlet följer avsändarens domän */
+  private senderOptions(current: string) {
+    const s = this.state!;
+    const list = (s.senders || []).filter((x) => x.from !== s.defaultFrom);
+    if (current && current !== s.defaultFrom && !list.some((x) => x.from === current)) list.push({ from: current, optout: '' });
+    const def = (s.senders || []).find((x) => x.from === s.defaultFrom);
+    const opt = (value: string, label: string) => `<option value="${esc(value)}"${value === (current === s.defaultFrom ? '' : current || '') ? ' selected' : ''}>${esc(label)}</option>`;
+    return [
+      opt('', `${s.defaultFrom || 'Standard'}${def ? ` · avregistrering: ${def.optout}` : ''}`),
+      ...list.map((x) => opt(x.from, x.optout ? `${x.from} · avregistrering: ${x.optout}` : x.from)),
+    ].join('');
+  }
+
   private campaigns() {
     const s = this.state!;
     if (this.editing) {
@@ -182,7 +196,7 @@ export class PromoterPanel {
           <label>Beskrivning av målgruppen<input name="targetDescription" maxlength="200" value="${esc(c.targetDescription)}" placeholder="t.ex. BRF – helst styrelsens e-post" /></label>
           <label>Ämnesrad<input name="subject" required maxlength="150" value="${esc(c.subject)}" /></label>
           <label>Mejltext <small>({namn} och {stad} fylls i automatiskt)</small><textarea name="body" rows="14" required>${esc(c.body)}</textarea></label>
-          <label>Avsändare <small>(tomt = ${esc(s.defaultFrom || 'NWF_MAIL_FROM')}; domänen måste vara verifierad i Resend)</small><input name="from" maxlength="120" value="${esc(c.from)}" placeholder="Natalie <app@creativetech.se>" /></label>
+          <label>Avsändare <small>(domänen måste vara verifierad i Resend)</small><select name="from">${this.senderOptions(c.from)}</select></label>
           <label>Svarsadress <small>(valfri)</small><input name="replyTo" type="email" maxlength="120" value="${esc(c.replyTo)}" placeholder="natalie@creativetech.se" /></label>
           <div class="nwf-actions">
             <button type="button" class="secondary" data-cancel="1">Avbryt</button>
@@ -222,7 +236,7 @@ export class PromoterPanel {
       const d = Object.fromEntries(new FormData(form)) as Record<string, string>;
       form.querySelector('button')!.disabled = true;
       try {
-        const r = await api.promoSearch(d.campaign, d.city, Number(d.max) || 5);
+        const r = await api.promoSearch(d.campaign, d.city, Number(d.max) || 5, d.type);
         await this.refresh(`Agenterna letar efter upp till ${r.max} mottagare – titta på ön! Mejlen dyker upp under Att godkänna.`);
       } catch (err) {
         await this.refresh((err as Error).message);
